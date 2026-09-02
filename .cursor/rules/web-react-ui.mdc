@@ -1,12 +1,16 @@
 ---
-description: React shell UI — shadcn + Angular tokens, not Spartan
-globs: apps/web-react/**/*
+description: web-react UI — shadcn primitives and zinc/oklch tokens only. Never invent Button/Input/Dialog.
+globs: apps/web-react/**/*.{tsx,css}
 alwaysApply: false
 ---
 
-# web-react UI
+# web-react: не изобретать примитивы
 
-- Design system: **shadcn/ui (Radix)** under `apps/web-react/src/components/ui` + oklch zinc tokens in `src/styles.css` (parity with Angular `apps/web`).
-- Do **not** import `@spartan-ng/helm/*`, call `@spartan-ng/mcp`, or reuse Angular `libs/ui`.
-- Add UI via `npx shadcn@latest add <name>` from `apps/web-react`; keep token values aligned with `apps/web/src/styles.css`.
-- See `apps/web-react/AGENTS.md`.
+Каталог: `apps/web-react/src/components/ui/`. Контракт: `apps/web-react/DESIGN.md`.
+
+- Controls only from that folder. No hand-rolled `<button>`, `<input>`, or custom modal.
+- Missing primitive → from `apps/web-react` run `npx shadcn@latest add <name>`, then convert `@/` to **relative** imports (Nx rejects `@/` in-app).
+- If shadcn MCP is on: search registry → `get_add_command_for_items` → run in `apps/web-react`. Do not paste a primitive from memory.
+- Colors: semantic tokens (`bg-background`, `text-muted-foreground`, `border-input`). No `#hex`, `bg-blue-*`, `text-gray-*` in TSX (tokens live in `src/styles.css`).
+- **Not Spartan.** No `@spartan-ng/helm/*`, `@spartan-ng/mcp`, or Angular `libs/ui`.
+- Keep tokens aligned with Angular `apps/web/src/styles.css`.

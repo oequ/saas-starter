@@ -1,5 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+
 import { App } from './App';
 import { PortsProvider } from './PortsContext';
 import './styles.css';
@@ -11,8 +13,10 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <PortsProvider>
-      <App />
-    </PortsProvider>
+    <BrowserRouter>
+      <PortsProvider>
+        <App />
+      </PortsProvider>
+    </BrowserRouter>
   </StrictMode>,
 );
