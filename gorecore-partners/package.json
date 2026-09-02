@@ -1,0 +1,16 @@
+{
+  "name": "gorecore-partners",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Dogfood 2A partner program foundation (standalone snapshot)",
+  "scripts": {
+    "dev": "../node_modules/.bin/vite",
+    "preview": "../node_modules/.bin/vite preview --port 4300 --strictPort",
+    "build": "../node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ../node_modules/.bin/vite build",
+    "test:partners": "../node_modules/.bin/vitest run",
+    "doctor": "node scripts/doctor.mjs",
+    "check:ports-pure": "node scripts/check-ports-pure.mjs",
+    "gate": "npm run doctor && npm run check:ports-pure && npm run build && npm run test:partners"
+  }
+}
