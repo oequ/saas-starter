@@ -1,22 +1,17 @@
-import { Optional, PLATFORM_ID, type Provider } from '@angular/core';
+import { diagnosticFetch } from './request-diagnostics';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import {
   isSupabaseConfigured,
-  SUPABASE_CONFIG,
   type SupabaseConfig,
 } from './supabase-config';
 
-/**
- * Same check as Angular `isPlatformBrowser(PLATFORM_ID)` (`'browser'`),
- * without importing `@angular/common` (that pulls PlatformLocation and breaks
- * non-Angular bundles such as `apps/web-react`).
- */
+/** Browser-only client: pass platform id `'browser'` from the React composition root. */
 function isBrowserPlatform(platformId: object | string): boolean {
   return platformId === 'browser';
 }
 
-/** Plain Supabase client holder — wire via provideSupabaseClient() (no @Injectable). */
+/** Plain Supabase client holder. */
 export class SupabaseClientService {
   private client: SupabaseClient | null | undefined;
 
@@ -42,6 +37,9 @@ export class SupabaseClientService {
       return null;
     }
     this.client = createClient(this.config.url, this.config.anonKey, {
+      ...(this.config.onRequestFailure
+        ? { global: { fetch: diagnosticFetch(this.config.onRequestFailure) } }
+        : {}),
       auth: {
         persistSession: true,
         autoRefreshToken: true,
@@ -58,15 +56,4 @@ export class SupabaseClientService {
   static fromConfig(config: SupabaseConfig): SupabaseConfig {
     return config;
   }
-}
-
-export function provideSupabaseClient(): Provider[] {
-  return [
-    {
-      provide: SupabaseClientService,
-      useFactory: (platformId: object, config: SupabaseConfig | null) =>
-        new SupabaseClientService(platformId, config),
-      deps: [PLATFORM_ID, [new Optional(), SUPABASE_CONFIG]],
-    },
-  ];
 }

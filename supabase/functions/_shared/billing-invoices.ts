@@ -1,5 +1,3 @@
-import type Stripe from 'npm:stripe@17.7.0';
-
 export type InvoiceStatusDto =
   | 'draft'
   | 'open'
@@ -22,46 +20,6 @@ export interface InvoiceDto {
 export interface InvoiceListPageDto {
   items: InvoiceDto[];
   nextCursor: string | null;
-}
-
-export function mapStripeInvoiceStatus(
-  status: Stripe.Invoice.Status | null,
-): InvoiceStatusDto {
-  switch (status) {
-    case 'draft':
-      return 'draft';
-    case 'open':
-      return 'open';
-    case 'paid':
-      return 'paid';
-    case 'uncollectible':
-      return 'uncollectible';
-    case 'void':
-      return 'void';
-    default:
-      return 'open';
-  }
-}
-
-export function mapStripeInvoice(invoice: Stripe.Invoice): InvoiceDto {
-  const pdf =
-    typeof invoice.invoice_pdf === 'string' ? invoice.invoice_pdf : '';
-  const hosted =
-    typeof invoice.hosted_invoice_url === 'string'
-      ? invoice.hosted_invoice_url
-      : pdf;
-
-  return {
-    id: invoice.id,
-    number: invoice.number ?? invoice.id,
-    amountDue: invoice.amount_due ?? 0,
-    amountPaid: invoice.amount_paid ?? 0,
-    currency: (invoice.currency ?? 'usd').toLowerCase(),
-    status: mapStripeInvoiceStatus(invoice.status),
-    created: new Date((invoice.created ?? 0) * 1000).toISOString(),
-    hostedInvoiceUrl: hosted,
-    invoicePdf: pdf || hosted,
-  };
 }
 
 export function mapDbInvoiceRow(row: {

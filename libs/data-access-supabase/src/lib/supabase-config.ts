@@ -1,16 +1,14 @@
-import { InjectionToken } from '@angular/core';
-import type { BillingProviderId } from '@oequ/ports';
+import type { BillingProviderId } from '@gorecore/ports';
 
 export interface SupabaseConfig {
+  readonly onRequestFailure?: import('./request-diagnostics').FailureReporter;
   readonly url: string;
   readonly anonKey: string;
   /**
-   * Billing backend for checkout/portal/webhooks.
-   * When omitted: `stripe` if `stripeEnabled`, otherwise `mock`.
+   * Billing backend: `custom` (ЮKassa) or `mock`.
+   * `stripe` is ignored and treated as `custom`.
    */
   readonly billingProvider?: BillingProviderId;
-  /** @deprecated Prefer `billingProvider: 'stripe'`. */
-  readonly stripeEnabled?: boolean;
   /**
    * When true, signup shows `/auth/confirm-email` (OTP or link) before onboarding.
    * Requires Supabase Auth `enable_confirmations = true` when using full-stack.
@@ -21,15 +19,12 @@ export interface SupabaseConfig {
 export function resolveBillingProvider(
   config: SupabaseConfig,
 ): BillingProviderId {
-  if (config.billingProvider) {
-    return config.billingProvider;
+  if (config.billingProvider === 'mock') {
+    return 'mock';
   }
-  return config.stripeEnabled === true ? 'stripe' : 'mock';
+  return 'custom';
 }
 
-export const SUPABASE_CONFIG = new InjectionToken<SupabaseConfig>(
-  'SUPABASE_CONFIG',
-);
 
 export function isSupabaseConfigured(
   config: SupabaseConfig | null | undefined,

@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./apps/web/src/*"],
+      "@gorecore/ports": ["./libs/ports/src/index.ts"],
+      "@gorecore/ports/workflow": ["./libs/ports/src/workflow.ts"],
+      "@gorecore/adapters-mock": ["./libs/adapters-mock/src/index.ts"],
+      "@gorecore/adapters-mock/workflow": ["./libs/adapters-mock/src/workflow.ts"],
+      "@gorecore/data-access-supabase": ["./libs/data-access-supabase/src/index.ts"]
+    }
+  },
+  "include": [
+    "apps/web/src",
+    "libs/ports/src",
+    "libs/adapters-mock/src",
+    "libs/data-access-supabase/src"
+  ],
+  "exclude": [
+    "**/*.spec.ts"
+  ]
+}

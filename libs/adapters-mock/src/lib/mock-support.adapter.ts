@@ -1,12 +1,10 @@
-import type { Provider } from '@angular/core';
 import {
   type SupportPort,
   type SupportTicketInput,
   type SupportTicketResult,
   portOk,
   type PortResult,
-} from '@oequ/ports';
-import { provideSupportPort } from '@oequ/ports-angular';
+} from '@gorecore/ports';
 
 import { mockErr } from './mock-port-error';
 
@@ -18,10 +16,10 @@ function delay(ms: number): Promise<void> {
 
 function randomTicketId(): string {
   const suffix = Math.floor(1000 + Math.random() * 9000);
-  return `OEQU-${suffix}`;
+  return `GC-${suffix}`;
 }
 
-/** Plain SupportPort mock — wire via provideMockSupport() (no @Injectable). */
+/** Plain SupportPort mock. */
 export class MockSupportAdapter implements SupportPort {
   async submitTicket(
     input: SupportTicketInput,
@@ -44,10 +42,3 @@ export class MockSupportAdapter implements SupportPort {
 }
 
 /** Single shared MockSupportAdapter instance for SUPPORT_PORT + concrete class token. */
-export function provideMockSupport(): Provider[] {
-  const support = new MockSupportAdapter();
-  return [
-    { provide: MockSupportAdapter, useValue: support },
-    provideSupportPort(support),
-  ];
-}

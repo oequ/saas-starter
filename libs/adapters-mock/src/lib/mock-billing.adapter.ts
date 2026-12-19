@@ -1,6 +1,4 @@
-import { Injectable } from '@angular/core';
-import { alignBillingSummarySeats, checkoutBillableSeatCount, isPerSeatBillingPlan, TEAM_PLAN_MAX_SEATS, type AddPaymentMethodInput, type BillingPort, type BillingPlan, type BillingSummary, type CheckoutSession, type CommercialPlanId, type InvoiceListPage, type OrganizationId, type PaymentMethod, type PortalSession, comparePlanTiers, detectCardBrandFromNumber, getDowngradeBlocker, getPlanChangeDirection, normalizeCardNumber, portOk, type PortResult, resolveCurrentPlanId, seatLimitForPlanId, validateMockPaymentMethodInput } from '@oequ/ports';
-import { BILLING_PORT } from '@oequ/ports-angular';
+import { alignBillingSummarySeats, checkoutBillableSeatCount, isPerSeatBillingPlan, TEAM_PLAN_MAX_SEATS, type AddPaymentMethodInput, type BillingPort, type BillingPlan, type BillingSummary, type CheckoutSession, type CommercialPlanId, type InvoiceListPage, type OrganizationId, type PaymentMethod, type PortalSession, comparePlanTiers, detectCardBrandFromNumber, getDowngradeBlocker, getPlanChangeDirection, normalizeCardNumber, portOk, type PortResult, resolveCurrentPlanId, seatLimitForPlanId, validateMockPaymentMethodInput } from '@gorecore/ports';
 import { mockErr } from './mock-port-error';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
@@ -21,7 +19,7 @@ import {
 } from './email-usage-stats';
 import type { MockEmailsAdapter } from './mock-emails.adapter';
 
-const DEMO_BILLING_SUMMARIES_KEY = 'oequ-demo-billing-summaries';
+const DEMO_BILLING_SUMMARIES_KEY = 'gorecore-demo-billing-summaries';
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -85,7 +83,6 @@ function writeSummariesSnapshot(summaries: Map<string, BillingSummary>): void {
   sessionStorage.setItem(DEMO_BILLING_SUMMARIES_KEY, JSON.stringify(record));
 }
 
-@Injectable()
 export class MockBillingAdapter implements BillingPort {
   private emailsAdapter: MockEmailsAdapter | null = null;
 
@@ -536,8 +533,3 @@ export class MockBillingAdapter implements BillingPort {
     return methods;
   }
 }
-
-export const MOCK_BILLING_PROVIDER = {
-  provide: BILLING_PORT,
-  useExisting: MockBillingAdapter,
-};

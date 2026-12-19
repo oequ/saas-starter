@@ -1,15 +1,9 @@
-# See https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
-
-# compiled output
 dist
 tmp
 out-tsc
-
-# dependencies
 node_modules
 
-# IDEs and editors
-/.idea
+.idea
 .project
 .classpath
 .c9/
@@ -17,46 +11,27 @@ node_modules
 .settings/
 *.sublime-workspace
 
-# IDE - VSCode
 .vscode/*
 !.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
 !.vscode/extensions.json
 
-# env (secrets)
 .env
 .env.local
-apps/web/src/app/supabase.settings.ts
-apps/api-console/src/app/supabase.settings.ts
-
-# Supabase Studio SQL snippets (local, may contain user UUIDs)
+supabase/.env
 supabase/snippets/
 
-# misc
-/.sass-cache
-/connect.lock
+.sass-cache
 /coverage
-/libpeerconnection.log
 npm-debug.log
 yarn-error.log
-testem.log
-/typings
 
-# System Files
 .DS_Store
 Thumbs.db
 
-.nx/cache
-.nx/workspace-data
-.claude/worktrees
-.claude/settings.local.json
+tmp-i18n-en/
 
-.angular
-
-# Playwright screenshots accidentally written with wrong cwd
-apps/demo-e2e/docs/
 test-results/
 playwright-report/
 
-vitest.config.*.timestamp*
+# Стратегия и внутренние заметки — не в публичный GitHub
+docs/internal/

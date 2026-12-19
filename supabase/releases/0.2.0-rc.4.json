@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "version": "0.2.0-rc.4",
+  "manifest": "0189d68763d8ca439ba347b144c98dab97fe466f83a3fcfb0013aaa5334620b4",
+  "modules": [
+    "auth",
+    "workspaces",
+    "billing",
+    "tools",
+    "public-api"
+  ],
+  "migrations": [
+    "0000_core.sql",
+    "0036_onboarding.sql"
+  ],
+  "functions": [
+    "auth-change-pending-email",
+    "billing-list-invoices",
+    "billing-yookassa-checkout",
+    "billing-yookassa-payment-status",
+    "yookassa-webhook",
+    "public-v1"
+  ],
+  "hashes": {
+    "core.config.toml": "d275fd201ad21a5285af6227662305d1f462bbcb1661cf70c30d097c729f3ca7",
+    "functions/_shared/api-key-auth.ts": "234a1bad4b5370a4bb7eb1ea229f434b1e3df183b27e7dc076279b367ebb111c",
+    "functions/_shared/billing-invoices.ts": "0ca8e80525bf87f917a238727adc83b037441610d7cb44e4c07f263b9479113c",
+    "functions/_shared/billing-rpc.ts": "233e7c9adc880c179b4cc6c2ca196ae3da5e862cf131256bdbdc9757ca026dcd",
+    "functions/_shared/cors.ts": "beb09fed9563bccd0b57b84f49b63ac4663059995598eda17b72544b963d3938",
+    "functions/_shared/error-message.ts": "780d9d90584c9fbbac191a8922e8eea9327c73f7b02c91d9b9c2295bb4122847",
+    "functions/_shared/payment-trace.ts": "dde168c0ccdf9380388111b4cd2312a9a3205613f743a660c9c94f7405f73adb",
+    "functions/_shared/plan-pricing.ts": "a6206a4a65c2d0229206d8a0486b450f5eb36df74ab132843fd52873e5dfbc25",
+    "functions/_shared/public-api-errors.ts": "b4c7638186603c9620738f1a0988281cbee091cae519539f94f048f536579cc1",
+    "functions/_shared/public-api-log.ts": "2b13c166caedd2093ab921d0b92ed096e4a3355f886025f86e3613852019dda8",
+    "functions/_shared/public-api-rate-limit.ts": "d2a5ea3b8d68e3c24760fdcf7d9c52ff5730b32a3581b5b4e22e4e8ee3a4fdff",
+    "functions/_shared/public-api-router.ts": "5a28c9c46fda52ca4f31012eddbffb71c9d8e6b50984c6b163836d41bec3ebb6",
+    "functions/_shared/request-diagnostics.ts": "63807ab731f3544ffacf02f837e0e4101e96f317bfbb11ba3f548e78a43cde85",
+    "functions/_shared/return-url.ts": "74442ba450807f116fa5fe7482a438cbb4d6a5fd0901bbb09c8c89169f9903ab",
+    "functions/_shared/supabase-clients.ts": "eef3a22e1106f929eb4901ea229de3e27e091556f2622b17a13b0cfd23dc5434",
+    "functions/_shared/yookassa-fulfill.ts": "ecf10bad97d38a8997b6bd08353bef97e117640a87461e6c9b20b50fa51f1ead",
+    "functions/_shared/yookassa.ts": "8d53103ac7b98977581782ef5f411640f4a892928ef94fa6fca20f410bb0c944",
+    "functions/auth-change-pending-email/index.ts": "d224ab9e0aa7761bc2bed6aab20e917f6a0de7cf94c27d0d60791e91b396d783",
+    "functions/billing-list-invoices/index.ts": "5d03ddb65a31bd7dfc28f459918bc056c3b8bea3db5e1752926f908c3924adb4",
+    "functions/billing-yookassa-checkout/index.ts": "76f0f21e823ce5bd814e356bf7723a8bade208b25870d8fe1e73d69460335e9a",
+    "functions/billing-yookassa-payment-status/index.ts": "d855c0e9421486ef0fdb88f93efb0dc2da046310526907670876d5207b178e79",
+    "functions/public-v1/index.ts": "91862feb82046d44770e7bb2cf1487f9cc73f82bd29695b2df41f8d9b0bd630e",
+    "functions/yookassa-webhook/index.ts": "88aed68acf540423f3cdba69d318a050307e3e0260a80e5abf7d2adc075f6132",
+    "migrations/0000_core.sql": "0e61bd09f72e61de4491784ff4f948f87f3453cb84c087460d1a819bb32ed984",
+    "migrations/0036_onboarding.sql": "451483f645e578a76e2519c0f1210c14cdf6e37f2357408b73f3886a4536b6d1",
+    "templates/confirmation.html": "195fba579aef033768df1eee162250d69e7b807522016423fd8b3fe9a646444c",
+    "templates/email-code.html": "fe2455f94fd4cabe1bd6a7a373ebea241d2b46544ea907b2f638090e610ce3b4"
+  },
+  "definition": {
+    "version": "0.2.0-rc.4",
+    "modules": {
+      "auth": {
+        "functions": {
+          "auth-change-pending-email": false
+        },
+        "templates": [
+          "email-code.html",
+          "confirmation.html"
+        ]
+      },
+      "workspaces": {
+        "requires": [
+          "auth"
+        ],
+        "migrations": [
+          "0000_core.sql",
+          "0036_onboarding.sql"
+        ]
+      },
+      "billing": {
+        "requires": [
+          "workspaces"
+        ],
+        "functions": {
+          "billing-list-invoices": true,
+          "billing-yookassa-checkout": true,
+          "billing-yookassa-payment-status": true,
+          "yookassa-webhook": false
+        }
+      },
+      "tools": {
+        "requires": [
+          "workspaces"
+        ]
+      },
+      "public-api": {
+        "requires": [
+          "tools"
+        ],
+        "functions": {
+          "public-v1": false
+        }
+      }
+    },
+    "developmentOnly": [
+      "billing-sync-mock-plan"
+    ]
+  }
+}

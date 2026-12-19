@@ -4,10 +4,11 @@
  *
  * Prerequisites: npm run db:start && npm run db:reset
  *
- * Regression for migration 0033_block_owner_member_insert.
+ * Regression: org admins must not PostgREST-insert role = 'owner'.
  */
 import { execSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
+import { acceptCurrentLegalDocuments } from './lib/accept-current-legal-documents.mjs';
 
 function readSupabaseStatus() {
   try {
@@ -39,21 +40,22 @@ const serviceRoleKey =
   status.SERVICE_ROLE_KEY ||
   status.service_role_key ||
   status.SECRET_KEY ||
-  status.secret_key ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+  status.secret_key;
 const anonKey =
   envValue('SUPABASE_ANON_KEY') ||
   status.ANON_KEY ||
   status.anon_key ||
   status.PUBLISHABLE_KEY ||
-  status.publishable_key ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+  status.publishable_key;
 
+if (!anonKey || !serviceRoleKey) {
+  throw new Error('Provide Supabase test keys or start local Supabase.');
+}
 const stamp = Date.now();
 const OWNER_EMAIL = `owner-insert-smoke-${stamp}@local.invalid`;
 const ADMIN_EMAIL = `admin-insert-smoke-${stamp}@local.invalid`;
 const COLLUDER_EMAIL = `colluder-insert-smoke-${stamp}@local.invalid`;
-const PASSWORD = 'OequSecuritySmoke2026!';
+const PASSWORD = 'GorecoreSecuritySmoke2026!';
 
 function fail(message) {
   console.error(`security-block-owner-insert-smoke: FAIL — ${message}`);
@@ -99,6 +101,7 @@ async function main() {
   if (ownerSignInError) {
     fail(`owner sign-in: ${ownerSignInError.message}`);
   }
+  await acceptCurrentLegalDocuments(ownerClient, fail);
 
   const slug = `owner-insert-${stamp}`;
   const { data: org, error: createOrgError } = await ownerClient.rpc(

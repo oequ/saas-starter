@@ -1,6 +1,4 @@
-import { inject, Injectable } from '@angular/core';
-import { type EmailListQuery, type EmailsPort, type OutboundEmail, type OrganizationId, portOk, type PortResult, type SimulateOutboundEmailsInput, type SimulateOutboundEmailsResult } from '@oequ/ports';
-import { EMAILS_PORT } from '@oequ/ports-angular';
+import { type EmailListQuery, type EmailsPort, type OutboundEmail, type OrganizationId, portOk, type PortResult, type SimulateOutboundEmailsInput, type SimulateOutboundEmailsResult } from '@gorecore/ports';
 
 import { SupabaseClientService } from './supabase-client.service';
 import { supabaseErr } from './supabase-port-error';
@@ -54,9 +52,8 @@ function queryToJson(query?: EmailListQuery): Record<string, string | undefined>
   };
 }
 
-@Injectable()
 export class SupabaseEmailsAdapter implements EmailsPort {
-  private readonly supabase = inject(SupabaseClientService);
+  constructor(private readonly supabase: SupabaseClientService) {}
 
   async listOutbound(
     organizationId: OrganizationId,
@@ -118,8 +115,3 @@ export class SupabaseEmailsAdapter implements EmailsPort {
     });
   }
 }
-
-export const SUPABASE_EMAILS_PROVIDER = {
-  provide: EMAILS_PORT,
-  useExisting: SupabaseEmailsAdapter,
-};

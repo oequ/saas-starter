@@ -1,0 +1,15 @@
+---
+description: Gorecore UI — only shadcn primitives and zinc/oklch tokens. Never invent buttons, inputs, dialogs.
+globs: apps/web/**/*.{tsx,css}
+alwaysApply: true
+---
+
+# UI: не изобретать примитивы
+
+Перед любым TSX: прочитать [DESIGN.md](../../DESIGN.md) и список файлов в `apps/web/src/components/ui/`.
+
+- Controls только из `apps/web/src/components/ui/`. Нет своего `<button>`, `<input>`, кастомного modal.
+- Нет в `ui/` → `npx shadcn@latest add <name>` **из `apps/web`**, потом `@/` → relative import. MCP shadcn: search → add command. Не копипаста из памяти.
+- Цвета/радиус только semantic tokens (`bg-primary`, `text-muted-foreground`, `border-input`). Хардкод hex/rgb/oklch и `bg-blue-*` / `text-gray-*` запрещены (кроме `styles.css`).
+- Не подключать другой UI-kit и не ставить новый icon pack.
+- После add: импорты, deps, lint/TS. Страницы композируют `Button` / `Card` / `Dialog` / `Input` / `Label`.

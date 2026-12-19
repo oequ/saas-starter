@@ -1,6 +1,4 @@
-import { inject, Injectable } from '@angular/core';
-import { portOk, type ApiUsageEvent, type ApiUsageEventFilter, type OrganizationId, type PortResult, type UsageUnitBalance, type UsageUnitsPort } from '@oequ/ports';
-import { USAGE_UNITS_PORT } from '@oequ/ports-angular';
+import { portOk, type ApiUsageEvent, type ApiUsageEventFilter, type OrganizationId, type PortResult, type UsageUnitBalance, type UsageUnitsPort } from '@gorecore/ports';
 
 import { SupabaseClientService } from './supabase-client.service';
 import { supabaseErr } from './supabase-port-error';
@@ -25,9 +23,8 @@ interface ApiUsageEventRpcRow {
   run_id: string | null;
 }
 
-@Injectable()
 export class SupabaseUsageUnitsAdapter implements UsageUnitsPort {
-  private readonly supabase = inject(SupabaseClientService);
+  constructor(private readonly supabase: SupabaseClientService) {}
 
   async getBalance(
     organizationId: OrganizationId,
@@ -92,8 +89,3 @@ export class SupabaseUsageUnitsAdapter implements UsageUnitsPort {
     );
   }
 }
-
-export const SUPABASE_USAGE_UNITS_PROVIDER = {
-  provide: USAGE_UNITS_PORT,
-  useExisting: SupabaseUsageUnitsAdapter,
-};

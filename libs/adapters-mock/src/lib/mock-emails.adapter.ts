@@ -1,6 +1,4 @@
-import { Injectable } from '@angular/core';
-import { type EmailListQuery, type EmailsPort, emailPeriodCutoffIso, type OutboundEmail, type OrganizationId, portOk, type PortResult, resolveCurrentPlanId, type SimulateOutboundEmailRecord, type SimulateOutboundEmailsInput, type SimulateOutboundEmailsResult } from '@oequ/ports';
-import { EMAILS_PORT } from '@oequ/ports-angular';
+import { type EmailListQuery, type EmailsPort, emailPeriodCutoffIso, type OutboundEmail, type OrganizationId, portOk, type PortResult, resolveCurrentPlanId, type SimulateOutboundEmailRecord, type SimulateOutboundEmailsInput, type SimulateOutboundEmailsResult } from '@gorecore/ports';
 
 import { MockApiKeysAdapter } from './mock-api-keys.adapter';
 import { MockAuthAdapter } from './mock-auth.adapter';
@@ -16,7 +14,7 @@ import {
   MOCK_OUTBOUND_EMAILS_BY_ORG,
 } from './data/mock-emails-data';
 
-const DEMO_EMAILS_SNAPSHOT_KEY = 'oequ-demo-emails-snapshot';
+const DEMO_EMAILS_SNAPSHOT_KEY = 'gorecore-demo-emails-snapshot';
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -86,7 +84,6 @@ function matchesQuery(email: OutboundEmail, query?: EmailListQuery): boolean {
   return true;
 }
 
-@Injectable()
 export class MockEmailsAdapter implements EmailsPort {
   private readonly store = new Map<string, OutboundEmail[]>(
     Object.entries(MOCK_OUTBOUND_EMAILS_BY_ORG).map(([orgId, emails]) => [
@@ -173,7 +170,7 @@ export class MockEmailsAdapter implements EmailsPort {
 
     const defaultSubject =
       input?.subject?.trim() || 'Welcome вЂ” your account is ready';
-    const defaultTo = input?.to?.trim() || 'customer@oequ.io';
+    const defaultTo = input?.to?.trim() || 'customer@example.com';
 
     const requestedRecords = input?.records;
     const requestedCount = requestedRecords?.length
@@ -348,8 +345,3 @@ export class MockEmailsAdapter implements EmailsPort {
     }
   }
 }
-
-export const MOCK_EMAILS_PROVIDER = {
-  provide: EMAILS_PORT,
-  useExisting: MockEmailsAdapter,
-};

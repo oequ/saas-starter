@@ -1,6 +1,4 @@
-import type { Provider } from '@angular/core';
-import { type AddProjectMemberInput, type CreateProjectInput, type OrganizationId, type OrganizationProject, type ProjectId, type ProjectMember, type ProjectPort, portOk, type PortResult, type UpdateProjectInput, type UpdateProjectMemberRoleInput } from '@oequ/ports';
-import { provideProjectPort } from '@oequ/ports-angular';
+import { type AddProjectMemberInput, type CreateProjectInput, type OrganizationId, type OrganizationProject, type ProjectId, type ProjectMember, type ProjectPort, portOk, type PortResult, type UpdateProjectInput, type UpdateProjectMemberRoleInput } from '@gorecore/ports';
 
 import { cloneMockProjectsSeed } from './data/mock-projects-data';
 import { mockErr } from './mock-port-error';
@@ -27,7 +25,7 @@ function randomId(): string {
   return `proj-${Date.now()}`;
 }
 
-/** Plain ProjectPort mock — wire via provideMockProject() (no @Injectable). */
+/** Plain ProjectPort mock. */
 export class MockProjectAdapter implements ProjectPort {
   private seed = cloneMockProjectsSeed();
 
@@ -87,7 +85,7 @@ export class MockProjectAdapter implements ProjectPort {
     this.seed.members.push({
       projectId: project.id,
       userId: project.createdBy,
-      email: 'demo@oequ.io',
+      email: 'demo@example.com',
       displayName: 'Demo User',
       role: 'owner',
       createdAt: now,
@@ -228,10 +226,3 @@ export class MockProjectAdapter implements ProjectPort {
 }
 
 /** Single shared MockProjectAdapter instance for PROJECT_PORT + concrete class token. */
-export function provideMockProject(): Provider[] {
-  const project = new MockProjectAdapter();
-  return [
-    { provide: MockProjectAdapter, useValue: project },
-    provideProjectPort(project),
-  ];
-}

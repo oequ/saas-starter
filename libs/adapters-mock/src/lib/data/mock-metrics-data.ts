@@ -1,2 +1,2 @@
-/** @deprecated Import `buildMetricsDashboardFromEmails` from `@oequ/ports` */
-export { buildMockMetricsDashboard } from '@oequ/ports';
+/** @deprecated Import `buildMetricsDashboardFromEmails` from `@gorecore/ports` */
+export { buildMockMetricsDashboard } from '@gorecore/ports';

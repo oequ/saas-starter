@@ -1,6 +1,4 @@
-import type { Provider } from '@angular/core';
-import { type ApiKey, type ApiKeysPort, type CreateApiKeyInput, type CreatedApiKey, type OrganizationId, portOk, type PortResult } from '@oequ/ports';
-import { API_KEYS_PORT } from '@oequ/ports-angular';
+import { type ApiKey, type ApiKeysPort, type CreateApiKeyInput, type CreatedApiKey, type OrganizationId, portOk, type PortResult } from '@gorecore/ports';
 
 import { SupabaseClientService } from './supabase-client.service';
 import { supabaseErr } from './supabase-port-error';
@@ -35,7 +33,7 @@ function mapApiKey(row: DbApiKeyRow): ApiKey {
   };
 }
 
-/** Plain ApiKeysPort adapter — wire via provideSupabaseApiKeys() (no @Injectable). */
+/** Plain ApiKeysPort adapter. */
 export class SupabaseApiKeysAdapter implements ApiKeysPort {
   constructor(private readonly supabase: SupabaseClientService) {}
 
@@ -109,17 +107,3 @@ export class SupabaseApiKeysAdapter implements ApiKeysPort {
 }
 
 /** Factory-wired SupabaseApiKeysAdapter shared as API_KEYS_PORT. */
-export function provideSupabaseApiKeys(): Provider[] {
-  return [
-    {
-      provide: SupabaseApiKeysAdapter,
-      useFactory: (supabase: SupabaseClientService) =>
-        new SupabaseApiKeysAdapter(supabase),
-      deps: [SupabaseClientService],
-    },
-    {
-      provide: API_KEYS_PORT,
-      useExisting: SupabaseApiKeysAdapter,
-    },
-  ];
-}

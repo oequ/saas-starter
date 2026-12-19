@@ -1,2 +1,2 @@
-/** @deprecated Import from `@oequ/ports` */
-export * from '@oequ/ports';
+/** @deprecated Import from `@gorecore/ports` */
+export * from '@gorecore/ports';

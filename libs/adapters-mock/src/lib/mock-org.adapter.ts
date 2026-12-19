@@ -1,6 +1,4 @@
-import { type Provider } from '@angular/core';
-import { countMembersTowardSeats, isValidOrganizationSlug, type CreateOrganizationInput, type InviteMemberInput, type UpdateMemberRoleInput, type Organization, type OrganizationId, type OrganizationMember, type OrgPort, portOk, type PortResult, type UpdateOrganizationInput } from '@oequ/ports';
-import { ORG_PORT } from '@oequ/ports-angular';
+import { countMembersTowardSeats, isValidOrganizationSlug, type CreateOrganizationInput, type InviteMemberInput, type UpdateMemberRoleInput, type Organization, type OrganizationId, type OrganizationMember, type OrgPort, portOk, type PortResult, type UpdateOrganizationInput } from '@gorecore/ports';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
 import {
@@ -48,8 +46,8 @@ function countsTowardSeat(member: OrganizationMember): boolean {
   return member.status === 'active' || member.status === 'invited';
 }
 
-const DEMO_ZERO_ORGS_STORAGE_KEY = 'oequ-demo-zero-orgs';
-const DEMO_ORGS_SNAPSHOT_KEY = 'oequ-demo-orgs-snapshot';
+const DEMO_ZERO_ORGS_STORAGE_KEY = 'gorecore-demo-zero-orgs';
+const DEMO_ORGS_SNAPSHOT_KEY = 'gorecore-demo-orgs-snapshot';
 
 interface DemoOrgsSnapshot {
   organizations: Organization[];
@@ -123,7 +121,7 @@ function resolveInitialDemoOrgState(): {
   };
 }
 
-/** Plain OrgPort mock — wire via provideMockOrg() (no @Injectable). */
+/** Plain OrgPort mock. */
 export class MockOrgAdapter implements OrgPort {
   private readonly initialState = resolveInitialDemoOrgState();
 
@@ -555,28 +553,4 @@ export class MockOrgAdapter implements OrgPort {
       this.syncBillingSeatUsage(org.id);
     }
   }
-}
-
-export function provideMockOrg(): Provider[] {
-  return [
-    {
-      provide: MockOrgAdapter,
-      useFactory: (
-        auth: MockAuthAdapter,
-        billing: MockBillingAdapter,
-        activation: MockActivationAdapter,
-        apiKeys: MockApiKeysAdapter,
-      ) => new MockOrgAdapter(auth, billing, activation, apiKeys),
-      deps: [
-        MockAuthAdapter,
-        MockBillingAdapter,
-        MockActivationAdapter,
-        MockApiKeysAdapter,
-      ],
-    },
-    {
-      provide: ORG_PORT,
-      useExisting: MockOrgAdapter,
-    },
-  ];
 }

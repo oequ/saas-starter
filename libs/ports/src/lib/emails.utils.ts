@@ -161,7 +161,7 @@ export function buildRetrospectiveEmailRecords(
       sentAt: new Date(t).toISOString(),
       status: retrospectiveStatusForIndex(index, safeCount),
       subject: 'Simulated campaign',
-      to: `user${(index % 97) + 1}@oequ.io`,
+      to: `user${(index % 97) + 1}@example.com`,
     };
   });
 }

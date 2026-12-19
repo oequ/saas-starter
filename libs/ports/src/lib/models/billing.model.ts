@@ -81,10 +81,14 @@ export interface InvoiceListPage {
 }
 
 export interface CheckoutSession {
-  /** Mock checkout (demo / local without Stripe). */
+  /** Mock checkout (demo / local without a payment provider). */
   readonly clientSecret?: string;
-  /** Hosted Stripe Checkout URL (Supabase Edge Functions). */
+  /** Hosted checkout URL (ЮKassa confirmation_url or mock). */
   readonly url?: string;
+  /** ЮKassa payment id for return-poll when localhost webhooks do not arrive. */
+  readonly paymentId?: string;
+  /** Opaque support reference for server-side payment diagnostics. */
+  readonly operationId?: string;
 }
 
 export interface PortalSession {
@@ -102,7 +106,7 @@ export interface PaymentMethod {
   readonly isDefault: boolean;
 }
 
-/** Demo / mock card capture. Production: Stripe Elements + SetupIntent.confirm. */
+/** Demo / mock card capture. ЮKassa collects the card on the bank page. */
 export interface AddPaymentMethodInput {
   readonly cardholderName: string;
   readonly number: string;

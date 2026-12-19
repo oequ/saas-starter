@@ -1,6 +1,4 @@
-import { inject, Injectable } from '@angular/core';
-import { type MetricsDashboard, type MetricsFilters, type MetricsPort, type OrganizationId, portOk, type PortResult } from '@oequ/ports';
-import { METRICS_PORT } from '@oequ/ports-angular';
+import { type MetricsDashboard, type MetricsFilters, type MetricsPort, type OrganizationId, portOk, type PortResult } from '@gorecore/ports';
 
 import { buildMockMetricsDashboard } from './data/mock-metrics-data';
 import { MockEmailsAdapter } from './mock-emails.adapter';
@@ -11,9 +9,8 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-@Injectable()
 export class MockMetricsAdapter implements MetricsPort {
-  private readonly emailsAdapter = inject(MockEmailsAdapter);
+  constructor(private readonly emailsAdapter: MockEmailsAdapter) {}
 
   async getMetrics(
     organizationId: OrganizationId,
@@ -34,8 +31,3 @@ export class MockMetricsAdapter implements MetricsPort {
     );
   }
 }
-
-export const MOCK_METRICS_PROVIDER = {
-  provide: METRICS_PORT,
-  useExisting: MockMetricsAdapter,
-};

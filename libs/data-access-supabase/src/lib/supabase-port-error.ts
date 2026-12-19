@@ -2,7 +2,7 @@ import {
   portErrorReason,
   type PortErrorCode,
   type PortResult,
-} from '@oequ/ports';
+} from '@gorecore/ports';
 import type { AuthError, PostgrestError } from '@supabase/supabase-js';
 
 export function supabaseErr<T>(
@@ -20,6 +20,24 @@ export function supabaseErrFromAuth<T>(error: AuthError): PortResult<T> {
     ok: false,
     error: portErrorReason(code, reason, undefined, error.message),
   };
+}
+
+/** OTP responses never expose provider messages, email addresses or codes. */
+export function supabaseEmailOtpError<T>(
+  error: AuthError,
+  operation: 'request' | 'verify',
+): PortResult<T> {
+  if (error.status === 429 || error.code === 'over_email_send_rate_limit' || error.code === 'over_request_rate_limit') {
+    return supabaseErr('RATE_LIMITED', 'rateLimited');
+  }
+  if (!error.status || error.status >= 500) {
+    return supabaseErr('UNAVAILABLE', 'emailOtpUnavailable');
+  }
+  if (operation === 'verify' && (error.code === 'otp_expired' || error.status === 400 || error.status === 403)) {
+    return supabaseErr('VALIDATION', 'emailOtpInvalid');
+  }
+  // Same response for absent, banned and otherwise ineligible accounts.
+  return supabaseErr('VALIDATION', 'emailOtpFailed');
 }
 
 export function supabaseErrFromPostgrest<T>(

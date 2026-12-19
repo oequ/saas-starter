@@ -1,11 +1,12 @@
-export * from './lib/provide-demo-adapters';
-export * from './lib/provide-mock-non-auth-adapters';
-export * from './lib/provide-mock-integrations-support';
 export * from './lib/mock-auth.adapter';
 export * from './lib/mock-org.adapter';
+export * from './lib/mock-onboarding.adapter';
 export * from './lib/mock-billing.adapter';
 export * from './lib/mock-activation.adapter';
 export * from './lib/mock-api-keys.adapter';
+export * from './lib/mock-emails.adapter';
 export * from './lib/mock-integrations.adapter';
 export * from './lib/mock-metrics.adapter';
 export * from './lib/mock-project.adapter';
+export * from './lib/mock-support.adapter';
+export { MOCK_DEMO_EMAIL, MOCK_DEMO_PASSWORD } from './lib/data/mock-data';

@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0-rc.5",
+  "modules": {
+    "auth": {
+      "functions": { "auth-change-pending-email": false },
+      "templates": ["email-code.html", "confirmation.html"]
+    },
+    "workspaces": {
+      "requires": ["auth"],
+      "migrations": ["0000_core.sql", "0036_onboarding.sql"]
+    },
+    "billing": {
+      "migrations": ["0037_atomic_payment.sql"],
+      "requires": ["workspaces"],
+      "functions": {
+        "billing-list-invoices": true,
+        "billing-yookassa-checkout": true,
+        "billing-yookassa-payment-status": true,
+        "yookassa-webhook": false
+      }
+    },
+    "tools": { "requires": ["workspaces"] },
+    "public-api": {
+      "requires": ["tools"],
+      "functions": { "public-v1": false }
+    }
+  },
+  "developmentOnly": ["billing-sync-mock-plan"]
+}

@@ -1,11 +1,9 @@
-import type { Provider } from '@angular/core';
-import { type ApiKey, type ApiKeysPort, type CreateApiKeyInput, type CreatedApiKey, type OrganizationId, portOk, type PortResult } from '@oequ/ports';
-import { provideApiKeysPort } from '@oequ/ports-angular';
+import { type ApiKey, type ApiKeysPort, type CreateApiKeyInput, type CreatedApiKey, type OrganizationId, portOk, type PortResult } from '@gorecore/ports';
 
 import { cloneMockApiKeysSeed } from './data/mock-api-keys-data';
 import { mockErr } from './mock-port-error';
 
-const DEMO_API_KEYS_SNAPSHOT_KEY = 'oequ-demo-api-keys';
+const DEMO_API_KEYS_SNAPSHOT_KEY = 'gorecore-demo-api-keys';
 const MOCK_LATENCY_MS = 200;
 
 function delay(ms: number): Promise<void> {
@@ -19,7 +17,7 @@ function randomSecret(): string {
   for (let i = 0; i < 24; i++) {
     suffix += chars.charAt(Math.floor(Math.random() * chars.length));
   }
-  return `oeq_${suffix}`;
+  return `gc_${suffix}`;
 }
 
 function tokenPrefixFromSecret(secret: string): string {
@@ -58,7 +56,7 @@ function writeSnapshot(keysByOrg: Map<string, ApiKey[]>): void {
   sessionStorage.setItem(DEMO_API_KEYS_SNAPSHOT_KEY, JSON.stringify(record));
 }
 
-/** Plain ApiKeysPort mock — wire via provideMockApiKeys() (no @Injectable). */
+/** Plain ApiKeysPort mock. */
 export class MockApiKeysAdapter implements ApiKeysPort {
   private keysByOrg = readSnapshot() ?? cloneMockApiKeysSeed();
 
@@ -135,10 +133,3 @@ export class MockApiKeysAdapter implements ApiKeysPort {
 }
 
 /** Single shared MockApiKeysAdapter instance for API_KEYS_PORT + concrete class token. */
-export function provideMockApiKeys(): Provider[] {
-  const apiKeys = new MockApiKeysAdapter();
-  return [
-    { provide: MockApiKeysAdapter, useValue: apiKeys },
-    provideApiKeysPort(apiKeys),
-  ];
-}

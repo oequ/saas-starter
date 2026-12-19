@@ -6,7 +6,12 @@ import type {
   AuthSessionDevice,
   AuthUser,
   EmailPasswordCredentials,
+  EmailOtpRequest,
+  EmailOtpVerification,
+  PendingEmailConfirmation,
+  PendingSignupEmailChange,
   RegisterCredentials,
+  SignUpResult,
 } from './models/auth.model';
 import type { PortError, PortResult } from './models/common.model';
 
@@ -29,13 +34,27 @@ export interface AuthPort {
    */
   getVerifiedUser(): Promise<PortResult<AuthUser | null>>;
 
+  /** Send a sign-in code without issuing a session or disclosing account existence. */
+  requestEmailOtp(input: EmailOtpRequest): Promise<PortResult<void>>;
+
+  /** Verify the sign-in code. This is distinct from password-signup confirmation. */
+  verifyEmailOtp(input: EmailOtpVerification): Promise<PortResult<AuthSession>>;
+
   signInWithPassword(
     credentials: EmailPasswordCredentials,
   ): Promise<PortResult<AuthSession>>;
 
   signUpWithPassword(
     credentials: RegisterCredentials,
-  ): Promise<PortResult<AuthSession>>;
+  ): Promise<PortResult<SignUpResult>>;
+
+  /**
+   * Change the destination of an unconfirmed password signup after re-authentication.
+   * Implementations must keep the identity unconfirmed and request a fresh confirmation.
+   */
+  changePendingSignupEmail(
+    input: PendingSignupEmailChange,
+  ): Promise<PortResult<PendingEmailConfirmation>>;
 
   /** Confirm signup with 6-digit code from email (when email confirmation is enabled). */
   verifyEmailConfirmationOtp(

@@ -1,21 +1,37 @@
-import { Optional, type Provider } from '@angular/core';
-import { type AuthClaims, type AuthPort, type AuthSession, type AuthSessionDevice, type AuthUser, type EmailPasswordCredentials, type OrgContextClaim, type RegisterCredentials, portErr, portOk, type PortResult } from '@oequ/ports';
-import { AUTH_PORT } from '@oequ/ports-angular';
+import { type AuthClaims, type AuthPort, type AuthSession, type AuthSessionDevice, type AuthUser, type EmailPasswordCredentials, type OrgContextClaim, type PendingEmailConfirmation, type PendingSignupEmailChange, type RegisterCredentials, type SignUpResult, portErr, portOk, type PortErrorCode, type PortResult } from '@gorecore/ports';
 import type { Session } from '@supabase/supabase-js';
+import type { EmailOtpRequest, EmailOtpVerification } from '@gorecore/ports';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
-import { SUPABASE_CONFIG, type SupabaseConfig } from './supabase-config';
+import { type SupabaseConfig } from './supabase-config';
 import { SupabaseClientService } from './supabase-client.service';
 import {
   mapSession,
   mapUser,
   orgClaimFromJwt,
 } from './supabase-session.mapper';
-import { supabaseErr, supabaseErrFromAuth } from './supabase-port-error';
+import { supabaseErr, supabaseErrFromAuth, supabaseEmailOtpError } from './supabase-port-error';
 
-/** Plain AuthPort adapter — wire via provideSupabaseAuth() (no @Injectable). */
+function pendingEmailChangeErrorCode(reason: string): PortErrorCode {
+  if (reason === 'pendingEmailChangeUnauthorized') {
+    return 'UNAUTHENTICATED';
+  }
+  if (reason === 'emailExists') {
+    return 'CONFLICT';
+  }
+  if (reason === 'rateLimited') {
+    return 'RATE_LIMITED';
+  }
+  if (reason === 'pendingEmailChangeInvalid') {
+    return 'VALIDATION';
+  }
+  return 'UNAVAILABLE';
+}
+
+/** Plain AuthPort adapter. */
 export class SupabaseAuthAdapter implements AuthPort {
   private orgOverride: OrgContextClaim | null | undefined;
+  private unsubscribeAuth?: () => void;
   private passwordRecoveryActive = false;
 
   private readonly sessionSubject = new BehaviorSubject<AuthSession | null>(
@@ -54,12 +70,19 @@ export class SupabaseAuthAdapter implements AuthPort {
         this.sessionSubject.next(null);
       });
 
-    client.auth.onAuthStateChange((event, session) => {
+    const listener = client.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         this.passwordRecoveryActive = true;
       }
       this.applySupabaseSession(session);
     });
+    this.unsubscribeAuth = () => listener.data.subscription.unsubscribe();
+  }
+
+  dispose(): void {
+    this.unsubscribeAuth?.();
+    this.unsubscribeAuth = undefined;
+    this.sessionSubject.complete();
   }
 
   /** Persists active workspace for JWT hook (`custom_access_token_hook`). */
@@ -105,24 +128,25 @@ export class SupabaseAuthAdapter implements AuthPort {
     return this.config?.requireEmailConfirmation === true;
   }
 
-  private signUpRedirectOptions(): { emailRedirectTo: string } | undefined {
+  private signUpRedirectOptions(
+    email?: string,
+  ): { emailRedirectTo: string } | undefined {
     if (typeof globalThis.location === 'undefined') {
       return undefined;
     }
+    const redirect = new URL('/auth/confirm-email', globalThis.location.origin);
+    if (email) {
+      redirect.searchParams.set('email', email.trim().toLowerCase());
+    }
     return {
-      emailRedirectTo: `${globalThis.location.origin}/auth/confirm-email`,
+      emailRedirectTo: redirect.toString(),
     };
   }
 
   private async establishSessionFromSupabase(
     session: Session,
   ): Promise<PortResult<AuthSession>> {
-    const client = this.supabase.getClient();
-    if (!client) {
-      return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
-    }
     this.orgOverride = null;
-    await client.rpc('claim_my_invitations');
     const mapped = mapSession(session, null);
     this.sessionSubject.next(mapped);
     return portOk(mapped);
@@ -186,6 +210,64 @@ export class SupabaseAuthAdapter implements AuthPort {
     return portOk(mapUser(data.user));
   }
 
+  async requestEmailOtp(input: EmailOtpRequest): Promise<PortResult<void>> {
+    const email = input.email.trim();
+    if (typeof input.createAccount !== 'boolean') {
+      return supabaseErr('VALIDATION', 'emailOtpFailed');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return supabaseErr('VALIDATION', 'invalidInviteEmail');
+    }
+    if (input.createAccount && (!input.acceptTerms || !input.acceptPrivacy || !input.legalDocumentVersions?.terms || !input.legalDocumentVersions?.privacy)) {
+      return supabaseErr('VALIDATION', 'termsRequired');
+    }
+    const client = this.supabase.getClient();
+    if (!client) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+    try {
+      const { error } = await client.auth.signInWithOtp({
+        email,
+        options: input.createAccount ? {
+          shouldCreateUser: true,
+          data: { gorecore_legal_acceptance: {
+            terms: input.legalDocumentVersions.terms,
+            privacy: input.legalDocumentVersions.privacy,
+            method: 'otp',
+          } },
+        } : { shouldCreateUser: false },
+      });
+      if (error && ['otp_disabled', 'signup_disabled', 'user_not_found', 'user_banned'].includes(error.code ?? '')) {
+        // Account eligibility is not disclosed by this port, regardless of creation policy.
+        return portOk(undefined);
+      }
+      if (error) return supabaseEmailOtpError(error, 'request');
+      // A successful request is not an authenticated session.
+      return portOk(undefined);
+    } catch {
+      return supabaseErr('UNAVAILABLE', 'emailOtpUnavailable');
+    }
+  }
+
+  async verifyEmailOtp(input: EmailOtpVerification): Promise<PortResult<AuthSession>> {
+    const email = input.email.trim();
+    const token = input.code.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return supabaseErr('VALIDATION', 'invalidInviteEmail');
+    }
+    if (!/^\d{6}$/.test(token)) {
+      return supabaseErr('VALIDATION', 'emailOtpInvalid');
+    }
+    const client = this.supabase.getClient();
+    if (!client) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+    try {
+      const { data, error } = await client.auth.verifyOtp({ email, token, type: 'email' });
+      if (error) return supabaseEmailOtpError(error, 'verify');
+      if (!data.session) return supabaseErr('VALIDATION', 'emailOtpInvalid');
+      return await this.establishSessionFromSupabase(data.session);
+    } catch {
+      return supabaseErr('UNAVAILABLE', 'emailOtpUnavailable');
+    }
+  }
+
   async signInWithPassword(
     credentials: EmailPasswordCredentials,
   ): Promise<PortResult<AuthSession>> {
@@ -204,7 +286,6 @@ export class SupabaseAuthAdapter implements AuthPort {
       return supabaseErr('UNKNOWN', 'authFailed');
     }
     this.orgOverride = undefined;
-    await client.rpc('claim_my_invitations');
     const session = mapSession(data.session);
     this.sessionSubject.next(session);
     return portOk(session);
@@ -212,7 +293,7 @@ export class SupabaseAuthAdapter implements AuthPort {
 
   async signUpWithPassword(
     credentials: RegisterCredentials,
-  ): Promise<PortResult<AuthSession>> {
+  ): Promise<PortResult<SignUpResult>> {
     if (!credentials.acceptTerms || !credentials.acceptPrivacy) {
       return supabaseErr('VALIDATION', 'termsRequired');
     }
@@ -225,10 +306,19 @@ export class SupabaseAuthAdapter implements AuthPort {
     }
     const email = credentials.email.trim();
     const requireConfirm = this.requireEmailConfirmation();
+    const redirectOptions = this.signUpRedirectOptions(email);
     const { data, error } = await client.auth.signUp({
       email,
       password: credentials.password,
-      options: requireConfirm ? this.signUpRedirectOptions() : undefined,
+      options: {
+        ...redirectOptions,
+        data: {
+          gorecore_legal_acceptance: {
+            terms: credentials.legalDocumentVersions.terms,
+            privacy: credentials.legalDocumentVersions.privacy,
+          },
+        },
+      },
     });
     if (error) {
       return supabaseErrFromAuth(error);
@@ -241,11 +331,61 @@ export class SupabaseAuthAdapter implements AuthPort {
         requireConfirm ||
         (data.user != null && data.user.email_confirmed_at == null);
       if (awaitingConfirmation) {
+        if (data.user) {
+          return portOk({
+            kind: 'email_confirmation_required',
+            pending: { userId: data.user.id, email },
+          });
+        }
         return supabaseErr('VALIDATION', 'emailConfirmationRequired');
       }
       return supabaseErr('UNKNOWN', 'authFailed');
     }
-    return this.establishSessionFromSupabase(data.session);
+    const established = await this.establishSessionFromSupabase(data.session);
+    if (!established.ok) {
+      return portErr<SignUpResult>(established.error);
+    }
+    return portOk({ kind: 'authenticated', session: established.data });
+  }
+
+  async changePendingSignupEmail(
+    input: PendingSignupEmailChange,
+  ): Promise<PortResult<PendingEmailConfirmation>> {
+    const currentEmail = input.currentEmail.trim().toLowerCase();
+    const newEmail = input.newEmail.trim().toLowerCase();
+    if (
+      !input.userId ||
+      !/^[^@]+@[^@]+\.[^@]+$/.test(currentEmail) ||
+      !/^[^@]+@[^@]+\.[^@]+$/.test(newEmail) ||
+      currentEmail === newEmail ||
+      input.password.length < 8
+    ) {
+      return supabaseErr('VALIDATION', 'pendingEmailChangeInvalid');
+    }
+    const client = this.supabase.getClient();
+    if (!client) {
+      return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+    }
+    const { data, error } = await client.functions.invoke(
+      'auth-change-pending-email',
+      {
+        body: {
+          user_id: input.userId,
+          current_email: currentEmail,
+          new_email: newEmail,
+          password: input.password,
+          redirect_to: this.signUpRedirectOptions(newEmail)?.emailRedirectTo,
+        },
+      },
+    );
+    const payload = data as
+      | { ok?: boolean; email?: string; reason?: string }
+      | null;
+    if (error || !payload?.ok || payload.email !== newEmail) {
+      const reason = payload?.reason ?? 'pendingEmailChangeFailed';
+      return supabaseErr(pendingEmailChangeErrorCode(reason), reason);
+    }
+    return portOk({ userId: input.userId, email: newEmail });
   }
 
   async verifyEmailConfirmationOtp(
@@ -290,7 +430,7 @@ export class SupabaseAuthAdapter implements AuthPort {
     const { error } = await client.auth.resend({
       type: 'signup',
       email: trimmed,
-      options: this.signUpRedirectOptions(),
+      options: this.signUpRedirectOptions(trimmed),
     });
     if (error) {
       return supabaseErrFromAuth(error);
@@ -309,6 +449,28 @@ export class SupabaseAuthAdapter implements AuthPort {
     if (typeof globalThis.location !== 'undefined') {
       const hash = globalThis.location.hash;
       const search = globalThis.location.search;
+      const redirectParams = new URLSearchParams(
+        hash.startsWith('#') ? hash.slice(1) : hash,
+      );
+      const searchParams = new URLSearchParams(search);
+      const redirectError =
+        redirectParams.get('error_code') ??
+        redirectParams.get('error') ??
+        searchParams.get('error_code') ??
+        searchParams.get('error');
+      if (redirectError) {
+        const cleanedSearch = new URLSearchParams(search);
+        cleanedSearch.delete('error');
+        cleanedSearch.delete('error_code');
+        cleanedSearch.delete('error_description');
+        const query = cleanedSearch.toString();
+        globalThis.history.replaceState(
+          null,
+          '',
+          globalThis.location.pathname + (query ? `?${query}` : ''),
+        );
+        return supabaseErr('VALIDATION', 'emailConfirmationLinkExpired');
+      }
       const hasConfirmationTokens =
         hash.includes('access_token') ||
         hash.includes('type=signup') ||
@@ -581,18 +743,4 @@ export class SupabaseAuthAdapter implements AuthPort {
   async revokeAllOtherSessions(): Promise<PortResult<void>> {
     return supabaseErr('UNAVAILABLE', 'sessionRevokeNotSupported');
   }
-}
-
-export function provideSupabaseAuth(): Provider[] {
-  return [
-    {
-      provide: SupabaseAuthAdapter,
-      useFactory: (
-        supabase: SupabaseClientService,
-        config: SupabaseConfig | null,
-      ) => new SupabaseAuthAdapter(supabase, config),
-      deps: [SupabaseClientService, [new Optional(), SUPABASE_CONFIG]],
-    },
-    { provide: AUTH_PORT, useExisting: SupabaseAuthAdapter },
-  ];
 }

@@ -1,18 +1,16 @@
-import type { Provider } from '@angular/core';
 import {
   type ActivationPort,
   type ActivationStatus,
   type OrganizationId,
   portOk,
   type PortResult,
-} from '@oequ/ports';
-import { ACTIVATION_PORT } from '@oequ/ports-angular';
+} from '@gorecore/ports';
 
 import { SupabaseClientService } from './supabase-client.service';
 import { supabaseErr } from './supabase-port-error';
 import { supabaseErrFromRpc } from './supabase-rpc-error';
 
-/** Plain ActivationPort adapter — wire via provideSupabaseActivation() (no @Injectable). */
+/** Plain ActivationPort adapter. */
 export class SupabaseActivationAdapter implements ActivationPort {
   constructor(private readonly supabase: SupabaseClientService) {}
 
@@ -62,17 +60,3 @@ export class SupabaseActivationAdapter implements ActivationPort {
 }
 
 /** Factory-wired SupabaseActivationAdapter shared as ACTIVATION_PORT. */
-export function provideSupabaseActivation(): Provider[] {
-  return [
-    {
-      provide: SupabaseActivationAdapter,
-      useFactory: (supabase: SupabaseClientService) =>
-        new SupabaseActivationAdapter(supabase),
-      deps: [SupabaseClientService],
-    },
-    {
-      provide: ACTIVATION_PORT,
-      useExisting: SupabaseActivationAdapter,
-    },
-  ];
-}

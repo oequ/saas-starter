@@ -1,87 +1,117 @@
 # AGENTS.md
 
-Machine-readable context for AI coding assistants (Cursor, Copilot, etc.).
+Контекст для coding agents, работающих с Gorecore Core.
 
-## Git workflow (agents)
+Этот репозиторий — open-source SaaS starter. Не смешивать его с другими репозиториями или коммерческими продуктами.
 
-- Branch from `main` with **human-readable** names: `fix/...`, `feat/...`, `docs/...`, `chore/...`.
-- Do **not** use platform-generated prefixes such as `cursor/` or opaque suffixes (e.g. `-02e1`).
-- One logical change per pull request; never push directly to `main`.
-- Commit subjects: conventional imperative English (`fix(security): ...`, `feat(billing): ...`).
-- See [CONTRIBUTING.md](./CONTRIBUTING.md).
+Как устроены публичные документы: [README.md](README.md) — продукт; этот файл — правила для агента; [CONTRIBUTING.md](CONTRIBUTING.md) — как человек открывает pull request; [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — правила участия; [SECURITY.md](SECURITY.md) — уязвимости только приватно.
 
-## Commands
+## Git
 
-- Install: `npm install`
-- Dev server (demo): `npx nx serve demo`
-- Dev server (web): `npm run start:web` (requires Docker + `npm run db:start`)
-- API console: `npm run start:api-console` → http://localhost:4202 — see [apps/api-console/README.md](apps/api-console/README.md)
-- API console merge gate: `npm run pre-release:api-console` (local, Docker); CI job `api-console-e2e` runs `@api-console` Playwright on PRs
-- Lint: `npx nx run-many -t lint`
-- Test: `npx nx run-many -t test --projects=ports`
-- E2E (demo): `npm run e2e`
-- E2E (web, needs Supabase): `npm run e2e:web:release`
-- Build: `npx nx build web`
-- DB reset: `npm run db:reset`
-- Production pre-flight (hosted Supabase): `npm run production:check` — see [docs/DEPLOY.md](docs/DEPLOY.md)
-- Public API local smoke: `npm run test:demo-runs-http` — see [docs/PUBLIC_API.md](docs/PUBLIC_API.md)
+- Работать в ветках от `main`: `feat/...`, `fix/...`, `docs/...`, `chore/...`.
+- Имена веток — человекочитаемые. Не использовать префиксы `cursor/` и непрозрачные суффиксы.
+- **Не коммитить и не пушить напрямую в `main`.** Изменения попадают в `main` только через PR в GitHub.
+- Один логический набор изменений на PR.
+- После изменений ориентироваться на GitHub Actions. Локальный успешный запуск Core Gate не заменяет CI.
+- Commit subjects use imperative English, e.g. `fix(billing): handle retries`.
+- Не коммитить `docs/internal/`.
+- Процедура веток, PR и локального гейта для человека — [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Repository layout
+## Стек
 
-```text
-apps/demo/                    # Mock-only demo app (GitHub Pages, PWA)
-apps/web/                     # Full-stack app (Supabase backend)
-apps/demo-e2e/                # Playwright E2E for demo
-apps/web-e2e/                 # Playwright E2E for web (@web tag)
-libs/ports/                   # Framework-free port interfaces ONLY
-libs/adapters-mock/           # Demo/mock implementations
-libs/data-access-supabase/    # Supabase production adapters
-libs/shell/                   # App shell, layout, guards, paywall
-libs/features-auth/           # Auth domain (login, register, account)
-libs/features-org/            # Org domain (workspace, settings, billing, members)
-libs/i18n/                    # Transloco i18n assets and locale service
-libs/ui/                      # Design system (Spartan helm components)
-supabase/                     # Migrations, seed, Edge Functions, config
+- React + Vite в `apps/web`.
+- Контракты находятся в `libs/ports` под `@gorecore/ports`.
+- Адаптеры создаются обычным `new`, без DI-контейнера.
+- Для mock используйте `npm run dev:demo`. Продуктовый режим требует Supabase.
+- `VITE_BILLING_PROVIDER=custom` означает ЮKassa.
+- Не добавлять Stripe как платёжный провайдер в Core.
+
+## Архитектурные границы
+
+Стабильные идентификаторы инвариантов Core и текущее покрытие проверками собраны в [INVARIANTS.md](INVARIANTS.md).
+
+- UI работает через ports и не импортирует SDK Supabase или ЮKassa напрямую.
+- Ports не импортируют React или UI.
+- Источник истины для авторизации — RLS на backend. Route guards используются только для UX.
+- `plan_id` и стоимость тарифа не должны изменяться клиентом.
+- Серверный billing flow остаётся источником истины для состояния подписки.
+- Не обходить существующие ports/adapters без явной причины и отдельного решения.
+
+## Дизайн-система
+
+Контракт интерфейса находится в [DESIGN.md](./DESIGN.md).
+
+- Примитивы находятся в `apps/web/src/components/ui/`.
+- Не создавать собственные Button/Input/Dialog и другие базовые primitives.
+- Если необходимого primitive нет в каталоге, использовать официальный shadcn-рецепт из `apps/web`, затем адаптировать импорты к структуре проекта (relative paths, не `@/`).
+- Использовать semantic design tokens из `styles.css`.
+- Не использовать в TSX raw colors вроде `#hex`, `bg-blue-*`, `bg-emerald-*` и аналогичные обходы semantic tokens.
+- Операционные списки строить по существующему canonical recipe, а не оборачивать таблицу в декоративные Card.
+- Тексты интерфейса находятся в `apps/web/src/copy.ts`. Не создавать отдельный i18n-слой без явной необходимости.
+- Перед созданием нового UI-паттерна сначала проверить существующие patterns в `apps/web/src/components/patterns/` и рецепты в `DESIGN.md`.
+
+## Изменения, которые требуют особой осторожности
+
+Не нарушать следующие инварианты:
+
+- tenant isolation и RLS;
+- server-authoritative billing;
+- границы ports/adapters;
+- API key security;
+- существующие design recipes;
+- разделение Core и коммерческих компонентов.
+
+При изменении этих областей сначала изучить соответствующие contracts, migrations, tests и DESIGN.md.
+
+## Core и коммерческие компоненты
+
+Этот репозиторий содержит только **Gorecore Core** (MIT).
+
+Закрытые production-компоненты сюда не добавлять даже временно. Граница — публичные контракты Core, не копирование внутренних реализаций.
+
+GitHub Actions проверяет контракт Gorecore Core. Не помещать в public workflow закрытые проверки.
+
+## Doctor и проверки
+
+`npm run doctor` — переносимая проверка фундамента приложения (не гигиена публичного репозитория Gorecore).
+
+Doctor не является универсальным SAST, сертификацией безопасности или заменой полноценного security review.
+
+Локальный Core Gate этого репозитория:
+
+```bash
+npm run core:gate
 ```
 
-## Architecture rules (ports & adapters)
+Он оркестрирует `doctor`, `check:ports-pure`, `check:brand`, `check:repo`, `test:auth:email-otp` и `build`. Настоящий Auth-прогон выполняется отдельно по [инструкции](docs/EMAIL_OTP.md).
 
-1. **NEVER** import adapter libraries from `libs/features-*` or `libs/ui`.
-2. Features inject ports via `InjectionToken` (e.g. `ORG_PORT`, `PROJECT_PORT`, `AUTH_PORT`, `BILLING_PORT`).
-3. Swap mock vs production adapters only in `app.config.ts` via `provideDemoAdapters()` or `provideWebAdapters()`.
-4. `libs/ports` must not import `@angular/*` or `rxjs`.
-5. Route guards are UX-only; backend RLS enforces authorization.
+Дополнительные локальные database/security smokes запускать при наличии Docker и необходимых сервисов.
 
-## Nx tags (enforced via eslint depConstraints)
+Не считать локальное «зелёное» состояние заменой GitHub Actions.
 
-| Tag | May depend on |
-|-----|---------------|
-| `type:ports` | nothing (leaf layer) |
-| `type:ui` | `type:ui` only |
-| `type:shared` | `type:ports`, `type:shared` |
-| `type:adapters` | `type:ports`, `type:adapters` |
-| `type:shell` | `type:ports`, `type:shared`, `type:ui`, `type:shell` |
-| `type:features` | `type:ports`, `type:shared`, `type:ui`, `type:shell`, `type:features` |
-| `type:app` | all library tags |
-| `type:e2e` | all library tags |
+## Публичный контур
 
-## Angular conventions
+Gorecore Core не является сертифицированным решением по 152-ФЗ.
 
-- Standalone components only (no new NgModules).
-- Use `input()`, `output()`, `computed()` — avoid new `@Input` / `@Output`.
-- Use `@if`, `@for`, `@switch` — avoid `*ngIf` / `*ngFor`.
-- Prefer `resource()` loaders calling port methods — avoid `subscribe()` in templates.
-- Functional guards (`canActivateFn`) with `inject()`.
-- Typed reactive forms — no untyped `FormGroup`.
+Не делать в коде, документации или UI утверждений о сертификации, compliance или security guarantees, которых проект фактически не предоставляет.
 
-## Quality
+Не добавлять секреты или локальные credentials в git:
 
-- Rubric: [Quality Framework v1.0](https://github.com/oequ/quality-framework)
+- `.env`
+- `.env.local`
+- `supabase/.env`
+- реальные API keys
+- реальные payment credentials
 
-## Do not
+## Не делать
 
-- Put Supabase/Firebase/Stripe SDKs in feature components.
-- Use `bypassSecurityTrustHtml` without security review.
-- Treat route guards as authorization (backend enforces access).
-- Import `@angular/*` or `rxjs` in `libs/ports`.
-- Push non-English text to the repository (commits, docs, comments).
+- Не импортировать SDK Supabase или ЮKassa непосредственно в UI.
+- Не добавлять Stripe в Core.
+- Не писать `plan_id` с клиента в обход серверного billing flow.
+- Не использовать route guards как механизм авторизации.
+- Не обходить RLS.
+- Не изобретать базовые UI primitives.
+- Не хардкодить raw colors в TSX.
+- Не менять design tokens, radius или размеры базовых компонентов без явного изменения DESIGN.md.
+- Не смешивать Core с коммерческими production-компонентами.
+- Не публиковать подробности уязвимости в задачах или PR. Только приватно, см. [SECURITY.md](SECURITY.md).

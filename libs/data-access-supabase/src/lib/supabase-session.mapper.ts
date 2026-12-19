@@ -1,7 +1,7 @@
-import type { AuthClaims, AuthSession, OrgContextClaim, OrgRole } from '@oequ/ports';
+import type { AuthClaims, AuthSession, OrgContextClaim, OrgRole } from '@gorecore/ports';
 import type { Session, User } from '@supabase/supabase-js';
 
-const ACTIVE_ORG_SLUG_KEY = 'oequ-active-org-slug';
+const ACTIVE_ORG_SLUG_KEY = 'gorecore-active-org-slug';
 
 export function readActiveOrgSlug(): string | null {
   if (typeof localStorage === 'undefined') {

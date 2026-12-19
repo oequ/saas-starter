@@ -1,4 +1,3 @@
-import { Optional, type Provider } from '@angular/core';
 import {
   type AuthClaims,
   type AuthFeatures,
@@ -7,21 +6,21 @@ import {
   type AuthSessionDevice,
   type AuthUser,
   type EmailPasswordCredentials,
+  type EmailOtpRequest,
+  type EmailOtpVerification,
   type OrgContextClaim,
+  type PendingEmailConfirmation,
+  type PendingSignupEmailChange,
   type RegisterCredentials,
+  type SignUpResult,
   portOk,
   type PortResult,
-} from '@oequ/ports';
-import {
-  AUTH_FEATURES,
-  AUTH_PORT,
-  DEMO_AUTH_EXTENSION,
-} from '@oequ/ports-angular';
+} from '@gorecore/ports';
 
 import { mockErr } from './mock-port-error';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
-import type { DemoWorkspaceMemberImpersonationInput } from '@oequ/ports';
+import type { DemoWorkspaceMemberImpersonationInput } from '@gorecore/ports';
 import {
   MOCK_AUTH_SESSION,
   MOCK_DEMO_EMAIL,
@@ -29,12 +28,11 @@ import {
   MOCK_SESSION_DEVICES,
 } from './data/mock-data';
 
-const DEMO_SIGNED_IN_STORAGE_KEY = 'oequ-demo-signed-in';
-const MOCK_PASSWORD_RECOVERY_KEY = 'oequ-mock-password-recovery';
-const MOCK_PENDING_SIGNUP_EMAIL_KEY = 'oequ-mock-pending-signup-email';
+const DEMO_SIGNED_IN_STORAGE_KEY = 'gorecore-demo-signed-in';
+const MOCK_PASSWORD_RECOVERY_KEY = 'gorecore-mock-password-recovery';
 const MOCK_EMAIL_CONFIRMATION_OTP = '000000';
-const DEMO_USER_DISPLAY_NAME_KEY = 'oequ-demo-user-display-name';
-const DEMO_IMPERSONATION_SESSION_KEY = 'oequ-demo-impersonation-session';
+const DEMO_USER_DISPLAY_NAME_KEY = 'gorecore-demo-user-display-name';
+const DEMO_IMPERSONATION_SESSION_KEY = 'gorecore-demo-impersonation-session';
 
 function readStoredDisplayName(): string | null {
   if (typeof sessionStorage === 'undefined') {
@@ -101,25 +99,8 @@ function clearMockPasswordRecoveryFlag(): void {
   sessionStorage.removeItem(MOCK_PASSWORD_RECOVERY_KEY);
 }
 
-function setMockPendingSignupEmail(email: string): void {
-  if (typeof sessionStorage === 'undefined') {
-    return;
-  }
-  sessionStorage.setItem(MOCK_PENDING_SIGNUP_EMAIL_KEY, email);
-}
-
-function readMockPendingSignupEmail(): string | null {
-  if (typeof sessionStorage === 'undefined') {
-    return null;
-  }
-  return sessionStorage.getItem(MOCK_PENDING_SIGNUP_EMAIL_KEY);
-}
-
-function clearMockPendingSignupEmail(): void {
-  if (typeof sessionStorage === 'undefined') {
-    return;
-  }
-  sessionStorage.removeItem(MOCK_PENDING_SIGNUP_EMAIL_KEY);
+interface MockPendingSignup extends PendingEmailConfirmation {
+  readonly password: string;
 }
 
 function writeImpersonationSession(session: AuthSession): void {
@@ -174,10 +155,13 @@ export function orgClaimForOrganization(
   return { organizationId, role: 'owner' };
 }
 
-/** Plain AuthPort mock — wire via provideMockAuth() (no @Injectable). */
+/** Plain AuthPort mock. */
 export class MockAuthAdapter implements AuthPort {
+  private pendingEmailOtp: { email: string; expiresAt: number } | null = null;
+  private readonly emailOtpUsers = new Map<string, AuthSession>();
   private sessions = [...MOCK_SESSION_DEVICES];
   private zeroOrgsHook: (() => void) | null = null;
+  private pendingSignup: MockPendingSignup | null = null;
 
   private readonly sessionSubject = new BehaviorSubject<AuthSession | null>(
     initialSession(),
@@ -197,6 +181,7 @@ export class MockAuthAdapter implements AuthPort {
     clearImpersonationSession();
     setSignedInFlag(true);
     writeStoredDisplayName(null);
+    this.pendingSignup = null;
     this.sessions = [...MOCK_SESSION_DEVICES];
     this.sessionSubject.next(MOCK_AUTH_SESSION);
   }
@@ -207,6 +192,51 @@ export class MockAuthAdapter implements AuthPort {
 
   async getVerifiedUser(): Promise<PortResult<AuthUser | null>> {
     return portOk(this.sessionSubject.value?.user ?? null);
+  }
+
+  /** Demo only: no mail is sent. The fixed code is never used by the Supabase adapter. */
+  async requestEmailOtp(input: EmailOtpRequest): Promise<PortResult<void>> {
+    const email = input.email.trim().toLowerCase();
+    if (typeof input.createAccount !== 'boolean') return mockErr('VALIDATION', 'emailOtpFailed');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return mockErr('VALIDATION', 'invalidInviteEmail');
+    }
+    if (input.createAccount && (!input.acceptTerms || !input.acceptPrivacy || !input.legalDocumentVersions?.terms || !input.legalDocumentVersions?.privacy)) {
+      return mockErr('VALIDATION', 'termsRequired');
+    }
+    if (this.pendingEmailOtp?.email === email && this.pendingEmailOtp.expiresAt > Date.now() + 9 * 60_000) {
+      return mockErr('RATE_LIMITED', 'rateLimited');
+    }
+    const known = email === MOCK_DEMO_EMAIL || this.emailOtpUsers.has(email);
+    this.pendingEmailOtp = input.createAccount || known
+      ? { email, expiresAt: Date.now() + 10 * 60_000 }
+      : null;
+    return portOk(undefined);
+  }
+
+  async verifyEmailOtp(input: EmailOtpVerification): Promise<PortResult<AuthSession>> {
+    const email = input.email.trim().toLowerCase();
+    const pending = this.pendingEmailOtp;
+    if (!pending || pending.email !== email || pending.expiresAt <= Date.now() || input.code.trim() !== MOCK_EMAIL_CONFIRMATION_OTP) {
+      return mockErr('VALIDATION', 'emailOtpInvalid');
+    }
+    this.pendingEmailOtp = null;
+    const known = email === MOCK_DEMO_EMAIL
+      ? sessionWithStoredProfile(MOCK_AUTH_SESSION)
+      : this.emailOtpUsers.get(email);
+    const userId = known?.user.id ?? crypto.randomUUID();
+    const session: AuthSession = known ?? {
+      user: { id: userId, email, displayName: null },
+      claims: { sub: userId, email, org: null },
+    };
+    this.emailOtpUsers.set(email, session);
+    clearImpersonationSession();
+    writeStoredDisplayName(session.user.displayName);
+    writeImpersonationSession(session);
+    setSignedInFlag(true);
+    this.sessionSubject.next(session);
+    if (!known) this.zeroOrgsHook?.();
+    return portOk(session);
   }
 
   async signInWithPassword(
@@ -258,7 +288,7 @@ export class MockAuthAdapter implements AuthPort {
 
   async signUpWithPassword(
     credentials: RegisterCredentials,
-  ): Promise<PortResult<AuthSession>> {
+  ): Promise<PortResult<SignUpResult>> {
     const email = credentials.email.trim().toLowerCase();
     const password = credentials.password;
 
@@ -275,8 +305,12 @@ export class MockAuthAdapter implements AuthPort {
     }
 
     if (this.requireEmailConfirmation()) {
-      setMockPendingSignupEmail(email);
-      return mockErr('VALIDATION', 'emailConfirmationRequired');
+      const pending = { userId: crypto.randomUUID(), email, password };
+      this.pendingSignup = pending;
+      return portOk({
+        kind: 'email_confirmation_required',
+        pending: { userId: pending.userId, email: pending.email },
+      });
     }
 
     clearImpersonationSession();
@@ -300,7 +334,32 @@ export class MockAuthAdapter implements AuthPort {
     this.sessionSubject.next(session);
     this.zeroOrgsHook?.();
 
-    return portOk(session);
+    return portOk({ kind: 'authenticated', session });
+  }
+
+  async changePendingSignupEmail(
+    input: PendingSignupEmailChange,
+  ): Promise<PortResult<PendingEmailConfirmation>> {
+    const pending = this.pendingSignup;
+    const currentEmail = input.currentEmail.trim().toLowerCase();
+    const newEmail = input.newEmail.trim().toLowerCase();
+    if (
+      !pending ||
+      pending.userId !== input.userId ||
+      pending.email !== currentEmail ||
+      pending.password !== input.password
+    ) {
+      return mockErr('UNAUTHENTICATED', 'pendingEmailChangeUnauthorized');
+    }
+    if (!/^[^@]+@[^@]+\.[^@]+$/.test(newEmail)) {
+      return mockErr('VALIDATION', 'invalidInviteEmail');
+    }
+    if (newEmail === MOCK_DEMO_EMAIL) {
+      return mockErr('CONFLICT', 'emailExists');
+    }
+    const updated = { ...pending, email: newEmail };
+    this.pendingSignup = updated;
+    return portOk({ userId: updated.userId, email: updated.email });
   }
 
   async verifyEmailConfirmationOtp(
@@ -315,17 +374,17 @@ export class MockAuthAdapter implements AuthPort {
     if (!/^\d{6}$/.test(trimmedToken)) {
       return mockErr('VALIDATION', 'emailConfirmationOtpInvalid');
     }
-    const pending = readMockPendingSignupEmail();
+    const pending = this.pendingSignup;
     if (
       !pending ||
-      pending !== trimmedEmail ||
+      pending.email !== trimmedEmail ||
       trimmedToken !== MOCK_EMAIL_CONFIRMATION_OTP
     ) {
       return mockErr('VALIDATION', 'emailConfirmationOtpInvalid');
     }
 
     clearImpersonationSession();
-    clearMockPendingSignupEmail();
+    this.pendingSignup = null;
 
     const userId = crypto.randomUUID();
     const session: AuthSession = {
@@ -355,7 +414,10 @@ export class MockAuthAdapter implements AuthPort {
       return mockErr('VALIDATION', 'invalidInviteEmail');
     }
     if (this.requireEmailConfirmation()) {
-      setMockPendingSignupEmail(trimmed);
+      const pending = this.pendingSignup;
+      if (!pending || pending.email !== trimmed) {
+        return mockErr('VALIDATION', 'emailConfirmationUnavailable');
+      }
     }
     return portOk(undefined);
   }
@@ -367,11 +429,12 @@ export class MockAuthAdapter implements AuthPort {
   }
 
   async signOut(): Promise<PortResult<void>> {
+    this.pendingEmailOtp = null;
     clearImpersonationSession();
     setSignedInFlag(false);
     writeStoredDisplayName(null);
     clearMockPasswordRecoveryFlag();
-    clearMockPendingSignupEmail();
+    this.pendingSignup = null;
     this.sessionSubject.next(null);
     return portOk(undefined);
   }
@@ -508,23 +571,3 @@ export class MockAuthAdapter implements AuthPort {
 }
 
 /** Factory-wired MockAuthAdapter; optionally shared as AUTH_PORT + DEMO_AUTH_EXTENSION. */
-export function provideMockAuth(options?: {
-  bindAuthPort?: boolean;
-}): Provider[] {
-  const bindAuthPort = options?.bindAuthPort !== false;
-  return [
-    {
-      provide: MockAuthAdapter,
-      useFactory: (features: AuthFeatures | null) =>
-        new MockAuthAdapter(features),
-      deps: [[new Optional(), AUTH_FEATURES]],
-    },
-    ...(bindAuthPort
-      ? [{ provide: AUTH_PORT, useExisting: MockAuthAdapter }]
-      : []),
-    {
-      provide: DEMO_AUTH_EXTENSION,
-      useExisting: MockAuthAdapter,
-    },
-  ];
-}

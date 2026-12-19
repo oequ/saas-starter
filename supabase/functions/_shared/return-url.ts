@@ -1,5 +1,5 @@
 /**
- * Validate billing return_url / success URLs passed to Stripe Checkout & Portal.
+ * Validate billing return_url / success URLs passed to ЮKassa checkout.
  * Fail closed: non-local origins require ALLOWED_REDIRECT_ORIGINS.
  */
 export function isAllowedReturnUrl(url: string): boolean {

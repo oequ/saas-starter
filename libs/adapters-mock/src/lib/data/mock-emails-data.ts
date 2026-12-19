@@ -1,4 +1,4 @@
-import type { OutboundEmail, OutboundEmailStatus } from '@oequ/ports';
+import type { OutboundEmail, OutboundEmailStatus } from '@gorecore/ports';
 
 import { MOCK_ORGANIZATIONS } from './mock-data';
 
@@ -58,7 +58,7 @@ export const MOCK_OUTBOUND_EMAILS_BY_ORG: Readonly<
     ),
     seedEmail(
       PARCEL_ID,
-      'user@oequ.io',
+      'user@example.com',
       'Password reset requested',
       21.5,
       'Staging',

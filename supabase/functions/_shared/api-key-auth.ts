@@ -6,7 +6,7 @@ import {
 } from './public-api-errors.ts';
 import { createServiceClient } from './supabase-clients.ts';
 
-const API_KEY_PREFIX = 'oeq_';
+const API_KEY_PREFIX = 'gc_';
 
 export type ApiKeyPermission = 'full_access' | 'sending_access';
 
@@ -54,7 +54,7 @@ export function extractBearerToken(authorizationHeader: string | null): string |
   return token.length > 0 ? token : null;
 }
 
-/** Parse and validate oeq_* secret shape from the request. */
+/** Parse and validate gc_* secret shape from the request. */
 export function parseBearerApiKey(req: Request): ParseBearerApiKeyResult {
   const token = extractBearerToken(req.headers.get('Authorization'));
   if (!token) {
@@ -184,7 +184,7 @@ export async function authenticateApiKeyRequest(
       req,
       401,
       'INVALID_API_KEY',
-      'Invalid or missing API key. Use Authorization: Bearer oeq_…',
+      'Invalid or missing API key. Use Authorization: Bearer gc_…',
       requestId,
     );
   }

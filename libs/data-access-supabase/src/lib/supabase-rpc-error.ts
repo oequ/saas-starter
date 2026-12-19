@@ -2,7 +2,7 @@ import {
   portErrorReason,
   type PortErrorCode,
   type PortResult,
-} from '@oequ/ports';
+} from '@gorecore/ports';
 import type { PostgrestError } from '@supabase/supabase-js';
 
 export function supabaseErrFromRpc<T>(error: PostgrestError): PortResult<T> {
@@ -64,6 +64,13 @@ export function supabaseErrFromRpc<T>(error: PostgrestError): PortResult<T> {
     };
   }
 
+  if (code === 'P0002' && message.includes('invitation')) {
+    return {
+      ok: false,
+      error: portErrorReason('NOT_FOUND', 'invitationNotFound'),
+    };
+  }
+
   if (code === 'P0001' && message.includes('monthly email quota')) {
     return {
       ok: false,
@@ -86,6 +93,12 @@ export function supabaseErrFromRpc<T>(error: PostgrestError): PortResult<T> {
   }
 
   if (code === '22023') {
+    if (message.includes('legal document version')) {
+      return {
+        ok: false,
+        error: portErrorReason('VALIDATION', 'legalDocumentVersionStale'),
+      };
+    }
     if (message.includes('slug')) {
       return {
         ok: false,
