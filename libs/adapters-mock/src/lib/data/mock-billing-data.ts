@@ -1,13 +1,12 @@
 import {
   resolveCurrentPlanId,
-  type BillingPlan,
   type BillingSummary,
   type CommercialPlanId,
   type Invoice,
   type InvoiceListPage,
   type PaymentMethod,
   type UsageMeter,
-} from '@oequ/ports';
+} from '@gorecore/ports';
 
 import { MOCK_ORGANIZATIONS } from './mock-data';
 
@@ -26,7 +25,7 @@ const PLAN_METER_TEMPLATES: Readonly<
   free: [
     {
       metricId: 'emails_sent',
-      name: 'Emails sent',
+      name: 'Отправленные письма',
       consumed: 0,
       limit: 3_000,
       dailyLimit: 100,
@@ -36,21 +35,21 @@ const PLAN_METER_TEMPLATES: Readonly<
     },
     {
       metricId: 'api_requests',
-      name: 'API requests',
+      name: 'API-запросы',
       consumed: 0,
       limit: 15_000,
       available: true,
     },
     {
       metricId: 'webhook_deliveries',
-      name: 'Webhook deliveries',
+      name: 'Доставленные webhook',
       consumed: 0,
       limit: 1_000,
       available: true,
     },
     {
       metricId: 'storage_size',
-      name: 'Storage size',
+      name: 'Хранилище',
       consumed: 0,
       limit: 0.5,
       available: true,
@@ -60,7 +59,7 @@ const PLAN_METER_TEMPLATES: Readonly<
   pro: [
     {
       metricId: 'emails_sent',
-      name: 'Emails sent',
+      name: 'Отправленные письма',
       consumed: 0,
       limit: 50_000,
       available: true,
@@ -68,21 +67,21 @@ const PLAN_METER_TEMPLATES: Readonly<
     },
     {
       metricId: 'api_requests',
-      name: 'API requests',
+      name: 'API-запросы',
       consumed: 0,
       limit: 250_000,
       available: true,
     },
     {
       metricId: 'webhook_deliveries',
-      name: 'Webhook deliveries',
+      name: 'Доставленные webhook',
       consumed: 0,
       limit: 10_000,
       available: true,
     },
     {
       metricId: 'storage_size',
-      name: 'Storage size',
+      name: 'Хранилище',
       consumed: 0,
       limit: 2,
       available: true,
@@ -92,7 +91,7 @@ const PLAN_METER_TEMPLATES: Readonly<
   team: [
     {
       metricId: 'emails_sent',
-      name: 'Emails sent',
+      name: 'Отправленные письма',
       consumed: 0,
       limit: 100_000,
       available: true,
@@ -100,21 +99,21 @@ const PLAN_METER_TEMPLATES: Readonly<
     },
     {
       metricId: 'api_requests',
-      name: 'API requests',
+      name: 'API-запросы',
       consumed: 0,
       limit: 1_000_000,
       available: true,
     },
     {
       metricId: 'webhook_deliveries',
-      name: 'Webhook deliveries',
+      name: 'Доставленные webhook',
       consumed: 0,
       limit: 50_000,
       available: true,
     },
     {
       metricId: 'storage_size',
-      name: 'Storage size',
+      name: 'Хранилище',
       consumed: 0,
       limit: 10,
       available: true,
@@ -252,98 +251,31 @@ export const MOCK_BILLING_SUMMARIES: Readonly<Record<string, BillingSummary>> = 
   },
 };
 
-export const MOCK_BILLING_PLANS: readonly BillingPlan[] = [
-  {
-    id: 'free',
-    name: 'Free',
-    description: 'For personal projects and experiments.',
-    priceAmount: 0,
-    priceCurrency: 'USD',
-    interval: 'month',
-    features: [
-      { id: 'seats', name: 'Up to 3 seats', included: true, limit: 3 },
-      {
-        id: 'emails',
-        name: '3,000 emails / month (100 / day)',
-        included: true,
-        limit: 3_000,
-      },
-      { id: 'metrics', name: 'Basic metrics', included: true },
-      { id: 'api_keys', name: 'Sending-only API keys', included: true },
-    ],
-    isPerSeat: false,
-    isUsageBased: false,
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    description: 'For small teams shipping to production.',
-    priceAmount: 25,
-    priceCurrency: 'USD',
-    interval: 'month',
-    features: [
-      { id: 'seats', name: 'Up to 10 seats', included: true, limit: 10 },
-      {
-        id: 'emails',
-        name: '50,000 emails / month',
-        included: true,
-        limit: 50_000,
-      },
-      { id: 'metrics', name: 'Advanced metrics & filters', included: true },
-      { id: 'api_keys', name: 'Full-access API keys', included: true },
-      { id: 'support', name: 'Email support', included: true },
-    ],
-    isPerSeat: false,
-    isUsageBased: false,
-  },
-  {
-    id: 'team',
-    name: 'Team',
-    description: 'For organizations that need SSO and scale.',
-    priceAmount: 49,
-    priceCurrency: 'USD',
-    interval: 'month',
-    features: [
-      { id: 'seats', name: 'Up to 50 seats', included: true, limit: 50 },
-      {
-        id: 'emails',
-        name: '100,000 emails / month',
-        included: true,
-        limit: 100_000,
-      },
-      { id: 'sso', name: 'Single Sign-On (SSO)', included: true },
-      { id: 'api_keys', name: 'Full-access API keys', included: true },
-      { id: 'support', name: 'Priority support', included: true },
-      { id: 'audit', name: 'Audit logs', included: true },
-    ],
-    isPerSeat: true,
-    isUsageBased: false,
-  },
-];
+export { DEFAULT_BILLING_PLANS as MOCK_BILLING_PLANS } from '@gorecore/ports';
 
 const MOCK_INVOICES_BY_ORG: Readonly<Record<string, readonly Invoice[]>> = {
   [PARCEL_ID]: [
     {
       id: 'inv_parcel_1',
       number: 'PARCEL-1001',
-      amountDue: 4900,
-      amountPaid: 4900,
-      currency: 'USD',
+      amountDue: 499_000,
+      amountPaid: 499_000,
+      currency: 'RUB',
       status: 'paid',
       created: addDaysIso(-30),
-      hostedInvoiceUrl: 'https://oequ.io/invoices/parcel-1001',
-      invoicePdf: 'https://oequ.io/invoices/parcel-1001.pdf',
+      hostedInvoiceUrl: 'https://example.com/invoices/parcel-1001',
+      invoicePdf: 'https://example.com/invoices/parcel-1001.pdf',
     },
     {
       id: 'inv_parcel_2',
       number: 'PARCEL-1002',
-      amountDue: 4900,
-      amountPaid: 4900,
-      currency: 'USD',
+      amountDue: 499_000,
+      amountPaid: 499_000,
+      currency: 'RUB',
       status: 'paid',
       created: addDaysIso(-60),
-      hostedInvoiceUrl: 'https://oequ.io/invoices/parcel-1002',
-      invoicePdf: 'https://oequ.io/invoices/parcel-1002.pdf',
+      hostedInvoiceUrl: 'https://example.com/invoices/parcel-1002',
+      invoicePdf: 'https://example.com/invoices/parcel-1002.pdf',
     },
   ],
   [NOVA_ID]: [
@@ -352,11 +284,11 @@ const MOCK_INVOICES_BY_ORG: Readonly<Record<string, readonly Invoice[]>> = {
       number: 'NOVA-2001',
       amountDue: 0,
       amountPaid: 0,
-      currency: 'USD',
+      currency: 'RUB',
       status: 'paid',
       created: addDaysIso(-7),
-      hostedInvoiceUrl: 'https://oequ.io/invoices/nova-2001',
-      invoicePdf: 'https://oequ.io/invoices/nova-2001.pdf',
+      hostedInvoiceUrl: 'https://example.com/invoices/nova-2001',
+      invoicePdf: 'https://example.com/invoices/nova-2001.pdf',
     },
   ],
 };

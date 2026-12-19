@@ -2,7 +2,7 @@
 /**
  * Security smoke: billing return_url must reject foreign origins (open redirect).
  *
- * Hits billing-create-portal and billing-create-checkout before Stripe work.
+ * Hits billing-yookassa-checkout before ЮKassa work.
  * Prerequisites: npm run db:start && npm run db:reset (+ Edge healthy).
  *
  * Must match supabase/functions/_shared/return-url.ts:
@@ -44,20 +44,22 @@ const anonKey =
   status.ANON_KEY ||
   status.anon_key ||
   status.PUBLISHABLE_KEY ||
-  status.publishable_key ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+  status.publishable_key;
 const serviceRoleKey =
   envValue('SUPABASE_SERVICE_ROLE_KEY') ||
   status.SERVICE_ROLE_KEY ||
   status.service_role_key ||
   status.SECRET_KEY ||
-  status.secret_key ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+  status.secret_key;
 
+if (!anonKey || !serviceRoleKey) {
+  throw new Error('Provide Supabase test keys or start local Supabase.');
+}
 const stamp = Date.now();
 const EMAIL = `return-url-smoke-${stamp}@local.invalid`;
-const PASSWORD = 'OequSecuritySmoke2026!';
+const PASSWORD = 'GorecoreSecuritySmoke2026!';
 const ORG_ID = '00000000-0000-4000-8000-000000000001';
+const FN = 'billing-yookassa-checkout';
 
 function fail(message) {
   console.error(`security-return-url-allowlist-smoke: FAIL — ${message}`);
@@ -117,39 +119,38 @@ async function main() {
   const token = signedIn.session.access_token;
 
   const evil = 'https://evil.example/phish';
-  const local = 'http://localhost:4201/workspace/settings/billing';
+  const local = 'http://localhost:4300/workspace/settings/billing?yookassa=return';
 
-  for (const fnName of ['billing-create-portal', 'billing-create-checkout']) {
-    const body =
-      fnName === 'billing-create-checkout'
-        ? { organization_id: ORG_ID, plan_id: 'pro', return_url: evil }
-        : { organization_id: ORG_ID, return_url: evil };
+  const bad = await invoke(FN, token, {
+    organization_id: ORG_ID,
+    kind: 'plan',
+    plan_id: 'pro',
+    return_url: evil,
+  });
+  assert(
+    bad.status === 400,
+    `${FN} evil return_url expected HTTP 400, got ${bad.status}: ${bad.text}`,
+  );
+  assert(
+    String(bad.json?.error ?? '').includes('return_url origin not allowed'),
+    `${FN} evil return_url expected allowlist error, got: ${bad.text}`,
+  );
 
-    const bad = await invoke(fnName, token, body);
-    assert(
-      bad.status === 400,
-      `${fnName} evil return_url expected HTTP 400, got ${bad.status}: ${bad.text}`,
-    );
-    assert(
-      String(bad.json?.error ?? '').includes('return_url origin not allowed'),
-      `${fnName} evil return_url expected allowlist error, got: ${bad.text}`,
-    );
-
-    const okBody =
-      fnName === 'billing-create-checkout'
-        ? { organization_id: ORG_ID, plan_id: 'pro', return_url: local }
-        : { organization_id: ORG_ID, return_url: local };
-    const localRes = await invoke(fnName, token, okBody);
-    assert(
-      !String(localRes.json?.error ?? '').includes(
-        'return_url origin not allowed',
-      ),
-      `${fnName} localhost return_url must pass allowlist (got ${localRes.status}: ${localRes.text})`,
-    );
-  }
+  const localRes = await invoke(FN, token, {
+    organization_id: ORG_ID,
+    kind: 'plan',
+    plan_id: 'pro',
+    return_url: local,
+  });
+  assert(
+    !String(localRes.json?.error ?? '').includes(
+      'return_url origin not allowed',
+    ),
+    `${FN} localhost return_url must pass allowlist (got ${localRes.status}: ${localRes.text})`,
+  );
 
   console.log(
-    'security-return-url-allowlist-smoke: OK — portal+checkout reject foreign origins',
+    'security-return-url-allowlist-smoke: OK — yookassa-checkout rejects foreign origins',
   );
 }
 

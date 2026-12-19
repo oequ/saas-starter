@@ -1,15 +1,14 @@
-import { inject, Injectable } from '@angular/core';
-import { MockBillingAdapter } from '@oequ/adapters-mock';
-import { checkoutBillableSeatCount, effectiveTeamSeatsLimitFromSnapshot, isPerSeatBillingPlan, portOk, resolveCurrentPlanId, TEAM_PLAN_MAX_SEATS, type AddPaymentMethodInput, type BillingPort, type BillingPlan, type BillingSummary, type CheckoutSession, type Invoice, type InvoiceListPage, type InvoiceStatus, type OrganizationId, type PaymentMethod, type PortalSession, type PortResult, type SubscriptionStatus } from '@oequ/ports';
-import { BILLING_PORT } from '@oequ/ports-angular';
-import type { Observable } from 'rxjs';
+import { DEFAULT_BILLING_PLANS } from '@gorecore/ports';
+import { checkoutBillableSeatCount, effectiveTeamSeatsLimitFromSnapshot, isPerSeatBillingPlan, portOk, resolveCurrentPlanId, TEAM_PLAN_MAX_SEATS, type AddPaymentMethodInput, type BillingPort, type BillingPlan, type BillingSummary, type CheckoutSession, type Invoice, type InvoiceListPage, type InvoiceStatus, type OrganizationId, type PaymentMethod, type PortalSession, type PortResult, type SubscriptionStatus } from '@gorecore/ports';
+import { BehaviorSubject, type Observable } from 'rxjs';
 
-import { resolveBillingProvider, SUPABASE_CONFIG } from './supabase-config';
+import { resolveBillingProvider, type SupabaseConfig } from './supabase-config';
 import { SupabaseClientService } from './supabase-client.service';
 import { supabaseErr } from './supabase-port-error';
 import { supabaseErrFromRpc } from './supabase-rpc-error';
 
 const BILLING_RETURN_PATH = '/workspace/settings/billing';
+const YOOKASSA_PAYMENT_STORAGE_KEY = 'gorecore-yookassa-payment-id';
 
 interface BillingSnapshotRpc {
   plan_id: string;
@@ -18,7 +17,6 @@ interface BillingSnapshotRpc {
   subscription_status?: string;
   current_period_end?: string | null;
   cancel_at_period_end?: boolean;
-  has_stripe_customer?: boolean;
   billing_provider?: string;
   has_billing_customer?: boolean;
   emails_used_month?: number;
@@ -33,24 +31,59 @@ const PLAN_NAMES: Readonly<Record<string, string>> = {
   team: 'Team',
 };
 
-@Injectable()
 export class WebBillingAdapter implements BillingPort {
-  private readonly mock = inject(MockBillingAdapter);
-  private readonly supabase = inject(SupabaseClientService);
-  private readonly config = inject(SUPABASE_CONFIG);
+  private readonly summaries = new BehaviorSubject<BillingSummary | null>(null);
+  readonly summary$: Observable<BillingSummary | null> = this.summaries.asObservable();
+  private request = 0;
 
-  get summary$(): Observable<BillingSummary | null> {
-    return this.mock.summary$;
+  constructor(
+    private readonly simulator: (BillingPort & {
+      applyMockUpgrade(id: OrganizationId, planId: string): void;
+    }) | null,
+    private readonly supabase: SupabaseClientService,
+    private readonly config: SupabaseConfig,
+  ) {
+    if (!this.isYooKassaEnabled() && !simulator) throw new Error('Missing billing simulator');
   }
 
-  getSummary(
+  private get mock() {
+    if (!this.simulator || this.isYooKassaEnabled()) throw new Error('Billing simulator unavailable');
+    return this.simulator;
+  }
+
+  clearSummary(): void {
+    this.request++;
+    this.summaries.next(null);
+  }
+
+  async getSummary(
     organizationId: OrganizationId,
     abortSignal?: AbortSignal,
   ): Promise<PortResult<BillingSummary>> {
-    return this.withPostgresSnapshot(
-      organizationId,
-      this.mock.getSummary(organizationId, abortSignal),
-    );
+    if (this.summaries.value?.organizationId !== organizationId) this.clearSummary();
+    const sequence = ++this.request;
+    const snapshot = await this.fetchSnapshot(organizationId);
+    if (!snapshot.ok) {
+      if (sequence === this.request) this.summaries.next(null);
+      return snapshot;
+    }
+    const row = snapshot.data;
+    const base = this.isYooKassaEnabled()
+      ? portOk<BillingSummary>({
+          organizationId, planId: null, planName: row.plan_id,
+          status: 'none', currentPeriodEnd: null, trialEnd: null, cancelAtPeriodEnd: false,
+          seatsUsed: row.seats_used, seatsLimit: row.seats_limit,
+          meters: row.emails_used_month == null ? [] : [{
+            metricId: 'emails_sent', name: 'Отправленные письма', unit: 'emails',
+            consumed: row.emails_used_month, limit: row.emails_monthly_limit ?? null,
+            available: true,
+          }],
+        })
+      : await this.mock.getSummary(organizationId, abortSignal);
+    if (!base.ok) return base;
+    const summary = this.mergeSnapshot(base.data, row);
+    if (sequence === this.request && !abortSignal?.aborted) this.summaries.next(summary);
+    return portOk(summary);
   }
 
   async listInvoices(
@@ -101,7 +134,9 @@ export class WebBillingAdapter implements BillingPort {
   listAvailablePlans(
     abortSignal?: AbortSignal,
   ): Promise<PortResult<readonly BillingPlan[]>> {
-    return this.mock.listAvailablePlans(abortSignal);
+    return this.isYooKassaEnabled()
+      ? Promise.resolve(portOk(DEFAULT_BILLING_PLANS))
+      : this.mock.listAvailablePlans(abortSignal);
   }
 
   async createCheckoutSession(
@@ -109,44 +144,18 @@ export class WebBillingAdapter implements BillingPort {
     planId: string,
     seats: number,
   ): Promise<PortResult<CheckoutSession>> {
-    if (!this.isStripeEnabled()) {
-      return this.mock.createCheckoutSession(organizationId, planId, seats);
+    if (this.isYooKassaEnabled()) {
+      return this.createYooKassaPlanCheckout(organizationId, planId);
     }
 
-    const client = this.supabase.getClient();
-    if (!client) {
-      return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
-    }
-
-    const { data, error } = await client.functions.invoke(
-      'billing-create-checkout',
-      {
-        body: {
-          organization_id: organizationId,
-          plan_id: planId,
-          return_url: this.billingReturnUrl(),
-          seat_quantity: seats,
-        },
-      },
-    );
-
-    if (error) {
-      return supabaseErr('UNAVAILABLE', error.message);
-    }
-
-    const url = (data as { url?: string } | null)?.url;
-    if (!url) {
-      return supabaseErr('UNAVAILABLE', 'checkoutMissingUrl');
-    }
-
-    return portOk({ url });
+    return this.mock.createCheckoutSession(organizationId, planId, seats);
   }
 
   async confirmCheckout(
     organizationId: OrganizationId,
   ): Promise<PortResult<BillingSummary>> {
-    if (this.isStripeEnabled()) {
-      return this.getSummary(organizationId);
+    if (this.isYooKassaEnabled()) {
+      return this.confirmYooKassaCheckout(organizationId);
     }
 
     const result = await this.mock.confirmCheckout(organizationId);
@@ -169,8 +178,8 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     planId: string,
   ): Promise<PortResult<BillingSummary>> {
-    if (this.isStripeEnabled()) {
-      return supabaseErr('VALIDATION', 'billingUseStripePortal');
+    if (this.isYooKassaEnabled()) {
+      return supabaseErr('VALIDATION', 'billingUseCheckout');
     }
 
     const result = await this.mock.changePlan(organizationId, planId);
@@ -192,41 +201,20 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     returnUrl: string,
   ): Promise<PortResult<PortalSession>> {
-    if (!this.isStripeEnabled()) {
-      return this.mock.createPortalSession(organizationId, returnUrl);
+    if (this.isYooKassaEnabled()) {
+      return supabaseErr('VALIDATION', 'billingPortalNotSupported');
     }
 
-    const client = this.supabase.getClient();
-    if (!client) {
-      return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
-    }
-
-    const { data, error } = await client.functions.invoke(
-      'billing-create-portal',
-      {
-        body: {
-          organization_id: organizationId,
-          return_url: returnUrl,
-        },
-      },
-    );
-
-    if (error) {
-      return supabaseErr('UNAVAILABLE', error.message);
-    }
-
-    const url = (data as { url?: string } | null)?.url;
-    if (!url) {
-      return supabaseErr('UNAVAILABLE', 'portalMissingUrl');
-    }
-
-    return portOk({ url });
+    return this.mock.createPortalSession(organizationId, returnUrl);
   }
 
   listPaymentMethods(
     organizationId: OrganizationId,
     abortSignal?: AbortSignal,
   ): Promise<PortResult<readonly PaymentMethod[]>> {
+    if (this.isYooKassaEnabled()) {
+      return Promise.resolve(portOk([]));
+    }
     return this.mock.listPaymentMethods(organizationId, abortSignal);
   }
 
@@ -234,6 +222,11 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     input: AddPaymentMethodInput,
   ): Promise<PortResult<PaymentMethod>> {
+    if (this.isYooKassaEnabled()) {
+      return Promise.resolve(
+        supabaseErr('VALIDATION', 'billingPortalNotSupported'),
+      );
+    }
     return this.mock.addPaymentMethod(organizationId, input);
   }
 
@@ -241,6 +234,11 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     paymentMethodId: string,
   ): Promise<PortResult<PaymentMethod>> {
+    if (this.isYooKassaEnabled()) {
+      return Promise.resolve(
+        supabaseErr('VALIDATION', 'billingPortalNotSupported'),
+      );
+    }
     return this.mock.setDefaultPaymentMethod(organizationId, paymentMethodId);
   }
 
@@ -248,6 +246,11 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     paymentMethodId: string,
   ): Promise<PortResult<void>> {
+    if (this.isYooKassaEnabled()) {
+      return Promise.resolve(
+        supabaseErr('VALIDATION', 'billingPortalNotSupported'),
+      );
+    }
     return this.mock.removePaymentMethod(organizationId, paymentMethodId);
   }
 
@@ -255,39 +258,8 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     reason: string,
   ): Promise<PortResult<void>> {
-    if (this.isStripeEnabled()) {
-      const client = this.supabase.getClient();
-      if (!client) {
-        return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
-      }
-
-      const { data, error } = await client.functions.invoke(
-        'billing-cancel-subscription',
-        {
-          body: {
-            organization_id: organizationId,
-            reason,
-          },
-        },
-      );
-
-      if (error) {
-        return supabaseErr('UNAVAILABLE', error.message);
-      }
-
-      const payload = data as { ok?: boolean; error?: string } | null;
-      if (payload?.error) {
-        if (payload.error.includes('no active stripe subscription')) {
-          return supabaseErr('VALIDATION', 'billingNoActiveSubscription');
-        }
-        return supabaseErr('UNAVAILABLE', payload.error);
-      }
-
-      if (!payload?.ok) {
-        return supabaseErr('UNAVAILABLE', 'billingCancelFailed');
-      }
-
-      return portOk(undefined);
+    if (this.isYooKassaEnabled()) {
+      return supabaseErr('VALIDATION', 'billingCancelNotSupported');
     }
 
     return this.mock.cancelSubscription(organizationId, reason);
@@ -297,32 +269,47 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     seatQuantity?: number,
   ): Promise<PortResult<BillingSummary>> {
-    if (!this.isStripeEnabled()) {
-      const aligned = await this.ensureMockBillingAligned(organizationId);
-      if (!aligned.ok) {
-        return aligned;
-      }
-      const planId = resolveCurrentPlanId(aligned.data);
-      if (!isPerSeatBillingPlan(planId)) {
-        return supabaseErr('VALIDATION', 'billingNotPerSeatPlan');
-      }
+    if (this.isYooKassaEnabled()) {
+      return supabaseErr('VALIDATION', 'billingSeatSyncNotSupported');
+    }
 
-      const result = await this.mock.syncSubscriptionSeats(
-        organizationId,
-        seatQuantity,
-      );
-      if (!result.ok) {
-        return result;
-      }
-      const syncError = await this.syncPlanToPostgres(
-        organizationId,
-        planId,
-        result.data.seatsLimit ?? undefined,
-      );
-      if (syncError) {
-        return syncError;
-      }
-      return this.getSummary(organizationId);
+    const aligned = await this.ensureMockBillingAligned(organizationId);
+    if (!aligned.ok) {
+      return aligned;
+    }
+    const planId = resolveCurrentPlanId(aligned.data);
+    if (!isPerSeatBillingPlan(planId)) {
+      return supabaseErr('VALIDATION', 'billingNotPerSeatPlan');
+    }
+
+    const result = await this.mock.syncSubscriptionSeats(
+      organizationId,
+      seatQuantity,
+    );
+    if (!result.ok) {
+      return result;
+    }
+    const syncError = await this.syncPlanToPostgres(
+      organizationId,
+      planId,
+      result.data.seatsLimit ?? undefined,
+    );
+    if (syncError) {
+      return syncError;
+    }
+    return this.getSummary(organizationId);
+  }
+
+  private isYooKassaEnabled(): boolean {
+    return resolveBillingProvider(this.config) === 'custom';
+  }
+
+  private async createYooKassaPlanCheckout(
+    organizationId: OrganizationId,
+    planId: string,
+  ): Promise<PortResult<CheckoutSession>> {
+    if (planId === 'free') {
+      return supabaseErr('VALIDATION', 'billingDowngradeOnly');
     }
 
     const client = this.supabase.getClient();
@@ -330,12 +317,15 @@ export class WebBillingAdapter implements BillingPort {
       return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
     }
 
+    const returnUrl = `${this.billingReturnUrl()}?yookassa=return`;
     const { data, error } = await client.functions.invoke(
-      'billing-update-subscription',
+      'billing-yookassa-checkout',
       {
         body: {
           organization_id: organizationId,
-          seat_quantity: seatQuantity,
+          kind: 'plan',
+          plan_id: planId,
+          return_url: returnUrl,
         },
       },
     );
@@ -345,46 +335,84 @@ export class WebBillingAdapter implements BillingPort {
     }
 
     const payload = data as {
-      ok?: boolean;
+      url?: string;
+      confirmation_url?: string;
+      payment_id?: string;
+      operation_id?: string;
       error?: string;
-      seats_limit?: number;
     } | null;
 
     if (payload?.error) {
-      return this.mapSeatSyncError(payload.error);
+      return supabaseErr('UNAVAILABLE', payload.error);
     }
 
-    if (!payload?.ok) {
-      return supabaseErr('UNAVAILABLE', 'billingSeatSyncFailed');
+    const url = payload?.confirmation_url ?? payload?.url;
+    const paymentId = payload?.payment_id?.trim() ?? '';
+    if (!url || !paymentId) {
+      return supabaseErr('UNAVAILABLE', 'checkoutMissingUrl');
+    }
+
+    try {
+      sessionStorage.setItem(YOOKASSA_PAYMENT_STORAGE_KEY, paymentId);
+    } catch {
+      // sessionStorage may be unavailable
+    }
+
+    const operationId = payload?.operation_id;
+    return portOk({ url, paymentId, ...(operationId ? { operationId } : {}) });
+  }
+
+  private async confirmYooKassaCheckout(
+    organizationId: OrganizationId,
+  ): Promise<PortResult<BillingSummary>> {
+    let paymentId = '';
+    try {
+      paymentId = sessionStorage.getItem(YOOKASSA_PAYMENT_STORAGE_KEY) ?? '';
+    } catch {
+      paymentId = '';
+    }
+
+    if (paymentId) {
+      await this.pollYooKassaPayment(organizationId, paymentId);
+      try {
+        sessionStorage.removeItem(YOOKASSA_PAYMENT_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
     }
 
     return this.getSummary(organizationId);
   }
 
-  private mapSeatSyncError<T>(message: string): PortResult<T> {
-    if (message.includes('no active stripe subscription')) {
-      return supabaseErr('VALIDATION', 'billingNoActiveSubscription');
+  private async pollYooKassaPayment(
+    organizationId: OrganizationId,
+    paymentId: string,
+  ): Promise<'fulfilled' | 'canceled' | 'pending'> {
+    const client = this.supabase.getClient();
+    if (!client) {
+      return 'pending';
     }
-    if (message.includes('not_per_seat_plan')) {
-      return supabaseErr('VALIDATION', 'billingNotPerSeatPlan');
-    }
-    if (message.includes('payment_past_due')) {
-      return supabaseErr('VALIDATION', 'billingPaymentPastDue');
-    }
-    if (
-      message.includes('subscription_canceling') ||
-      message.includes('subscription_not_billable')
-    ) {
-      return supabaseErr('VALIDATION', 'billingSubscriptionNotBillable');
-    }
-    if (message.includes('team_seat_cap_reached')) {
-      return supabaseErr('VALIDATION', 'billingTeamSeatCapReached');
-    }
-    return supabaseErr('UNAVAILABLE', 'billingSeatSyncFailed');
-  }
 
-  private isStripeEnabled(): boolean {
-    return resolveBillingProvider(this.config) === 'stripe';
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { data, error } = await client.functions.invoke(
+        'billing-yookassa-payment-status',
+        {
+          body: {
+            organization_id: organizationId,
+            payment_id: paymentId,
+          },
+        },
+      );
+      if (!error) {
+        const outcome = (data as { outcome?: string } | null)?.outcome;
+        if (outcome === 'fulfilled' || outcome === 'canceled') {
+          return outcome;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+
+    return 'pending';
   }
 
   private billingReturnUrl(): string {
@@ -392,21 +420,6 @@ export class WebBillingAdapter implements BillingPort {
       return BILLING_RETURN_PATH;
     }
     return `${globalThis.location.origin}${BILLING_RETURN_PATH}`;
-  }
-
-  private async withPostgresSnapshot(
-    organizationId: OrganizationId,
-    mockResult: Promise<PortResult<BillingSummary>>,
-  ): Promise<PortResult<BillingSummary>> {
-    const result = await mockResult;
-    if (!result.ok) {
-      return result;
-    }
-    const snapshot = await this.fetchSnapshot(organizationId);
-    if (snapshot.ok === false) {
-      return { ok: false, error: snapshot.error };
-    }
-    return portOk(this.mergeSnapshot(result.data, snapshot.data));
   }
 
   private async fetchSnapshot(
@@ -422,6 +435,9 @@ export class WebBillingAdapter implements BillingPort {
     if (error) {
       return supabaseErrFromRpc(error);
     }
+    if (!data || typeof data.plan_id !== 'string' || typeof data.seats_used !== 'number') {
+      return supabaseErr('UNAVAILABLE', 'invalidBillingSnapshot');
+    }
     return portOk(data as BillingSnapshotRpc);
   }
 
@@ -431,7 +447,6 @@ export class WebBillingAdapter implements BillingPort {
   ): BillingSummary {
     const planId = snapshot.plan_id === 'free' ? null : snapshot.plan_id;
     const status = this.mapSubscriptionStatus(snapshot.subscription_status);
-    const isStripe = this.isStripeEnabled();
     const meters = summary.meters.map((meter) => {
       if (meter.metricId === 'emails_sent') {
         return {
@@ -441,9 +456,6 @@ export class WebBillingAdapter implements BillingPort {
           dailyLimit: snapshot.emails_daily_limit ?? meter.dailyLimit,
           dailyConsumed: snapshot.emails_used_today ?? meter.dailyConsumed,
         };
-      }
-      if (isStripe) {
-        return { ...meter, consumed: 0, dailyConsumed: 0 };
       }
       return meter;
     });
@@ -576,8 +588,8 @@ export class WebBillingAdapter implements BillingPort {
     }
     const tier = planId && planId !== 'free' ? planId : 'free';
     // Mock/CI only: Edge Function asserts org admin and rejects when
-    // BILLING_PROVIDER is stripe/custom. update_organization_plan is
-    // service_role-only (see migration 0034_lock_billing_plan_writes).
+    // BILLING_PROVIDER is custom. update_organization_plan is
+    // service_role-only (see 0000_core.sql: update_organization_plan).
     const { error } = await client.functions.invoke('billing-sync-mock-plan', {
       body: {
         organization_id: organizationId,
@@ -591,8 +603,3 @@ export class WebBillingAdapter implements BillingPort {
     return null;
   }
 }
-
-export const WEB_BILLING_PROVIDER = {
-  provide: BILLING_PORT,
-  useExisting: WebBillingAdapter,
-};

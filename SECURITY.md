@@ -1,36 +1,61 @@
-# Security policy
+# Безопасность
 
-## Supported versions
+Спасибо за помощь в поддержании безопасности Gorecore.
 
-| Version | Supported |
-|---------|-----------|
-| latest `main` | Yes |
-| older tags | Best-effort only |
+## Сообщение об уязвимости
 
-## Reporting a vulnerability
+Пожалуйста, сообщайте о потенциальных уязвимостях **приватно**. Не создавайте публичную задачу или pull request с подробностями уязвимости до того, как владельцы проекта получат возможность её изучить.
 
-**Do not open a public issue for security vulnerabilities.**
+Приватный канал: напишите владельцам проекта через приватный канал связи с организацией Gorecore.
 
-Instead, email **security@oequ.dev** with:
+В сообщении по возможности укажите:
 
-1. Description of the vulnerability.
-2. Steps to reproduce or a proof of concept.
-3. Impact assessment (what an attacker could do).
+- краткое описание проблемы;
+- затронутую часть проекта или путь к файлу;
+- шаги для воспроизведения;
+- потенциальное влияние;
+- минимальный пример или PoC, если он безопасен для передачи.
 
-We will acknowledge receipt within **48 hours** and aim to provide a fix or mitigation within **7 days** for critical issues.
+Не отправляйте реальные пароли, API-ключи, платёжные credentials или персональные данные.
 
-## Security design
+## Что считать уязвимостью
 
-This repository is a **starter kit** — security posture depends on how you deploy it.
+Мы особенно заинтересованы в сообщениях о проблемах, которые могут привести к:
 
-| Area | Starter default | Production recommendation |
-|------|-----------------|---------------------------|
-| Auth tokens | Supabase `localStorage` JWT | HttpOnly cookies or BFF pattern |
-| CSP | `<meta>` tag, `unsafe-inline` | Strict CSP via HTTP headers + nonces |
-| CSRF | Not configured | `withXsrfConfiguration` for cookie-based APIs |
-| Authorization | Supabase RLS | RLS + server-side validation |
-| Route guards | UX-only navigation | Backend enforces all access control |
+- обходу tenant isolation или RLS;
+- несанкционированному доступу к данным другого рабочего пространства;
+- раскрытию секретов или credentials;
+- обходу серверных ограничений billing;
+- повышению привилегий;
+- выполнению несанкционированных действий через публичный API;
+- другим нарушениям границ безопасности, заложенных в Gorecore Core.
 
-## Disclosure policy
+## Что не следует отправлять как security report
 
-We follow coordinated disclosure. Reporters will be credited in the changelog unless they prefer anonymity.
+Публично известные ограничения, обычные ошибки конфигурации при самостоятельном развёртывании и проблемы, не связанные с безопасностью, лучше оформлять как обычные задачи проекта.
+
+Gorecore Core не является сертифицированным решением по 152-ФЗ и не заявляет абсолютную безопасность самостоятельного развёртывания.
+
+## Обработка сообщений
+
+После получения приватного сообщения мы:
+
+1. подтверждаем получение;
+2. проверяем воспроизводимость и влияние проблемы;
+3. определяем, какие версии и компоненты затронуты;
+4. при необходимости подготавливаем исправление;
+5. после исправления координируем публичное раскрытие информации в зависимости от характера проблемы.
+
+Мы стараемся не раскрывать детали уязвимости до того, как пользователи получат возможность применить исправление.
+
+## Поддерживаемые версии
+
+Текущая основная ветка `main` является основным объектом security fixes.
+
+Старые версии могут не получать отдельные исправления. При сообщении уязвимости укажите используемую версию, commit или release, если это возможно.
+
+## Security tooling
+
+Gorecore содержит встроенные проверки своих архитектурных и security-инвариантов, включая `npm run doctor` и локальные security smokes.
+
+Эти проверки являются частью контракта проекта, но не заменяют полноценный security review или аудит конкретного production deployment.

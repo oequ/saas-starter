@@ -1,12 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install -g npm@11.6.2 && npm install --no-audit --no-fund",
-  "buildCommand": "node scripts/vercel-build-demo.mjs",
-  "outputDirectory": "dist/apps/demo/browser",
+  "framework": "vite",
+  "installCommand": "npx --yes npm@11.6.2 ci",
+  "buildCommand": "npm run build:demo",
+  "outputDirectory": "dist/web",
   "rewrites": [
-    {
-      "source": "/((?!.*\\.).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/((?!.*\\.).*)", "destination": "/index.html" }
   ]
 }

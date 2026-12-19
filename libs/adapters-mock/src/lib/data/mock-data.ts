@@ -1,9 +1,9 @@
-import type { AuthSession, AuthSessionDevice } from '@oequ/ports';
-import type { Organization, OrganizationMember } from '@oequ/ports';
+import type { AuthSession, AuthSessionDevice } from '@gorecore/ports';
+import type { Organization, OrganizationMember } from '@gorecore/ports';
 import {
   DEMO_AUTH_EMAIL,
   DEMO_AUTH_PASSWORD,
-} from '@oequ/ports';
+} from '@gorecore/ports';
 
 /** Demo login for mock adapter (shown on login screen). */
 export const MOCK_DEMO_EMAIL = DEMO_AUTH_EMAIL;
@@ -68,7 +68,7 @@ function membersForOrg(
     {
       organizationId,
       userId: '00000000-0000-4000-8000-000000000099',
-      email: 'demo@oequ.io',
+      email: 'demo@example.com',
       displayName: 'Demo User',
       role: 'owner',
       status: 'active',
@@ -76,7 +76,7 @@ function membersForOrg(
     {
       organizationId,
       userId: '00000000-0000-4000-8000-000000000101',
-      email: 'alex@oequ.io',
+      email: 'alex@example.com',
       displayName: 'Alex Rivera',
       role: 'admin',
       status: 'active',
@@ -84,7 +84,7 @@ function membersForOrg(
     {
       organizationId,
       userId: '00000000-0000-4000-8000-000000000102',
-      email: 'sam@oequ.io',
+      email: 'sam@example.com',
       displayName: 'Sam Chen',
       role: 'member',
       status: 'active',
@@ -92,7 +92,7 @@ function membersForOrg(
     {
       organizationId,
       userId: '00000000-0000-4000-8000-000000000103',
-      email: 'jordan@oequ.io',
+      email: 'jordan@example.com',
       displayName: null,
       role: 'member',
       status: 'invited',
@@ -100,7 +100,7 @@ function membersForOrg(
     {
       organizationId,
       userId: '00000000-0000-4000-8000-000000000104',
-      email: `billing+${orgName.toLowerCase().replace(/\s+/g, '')}@oequ.io`,
+      email: `billing+${orgName.toLowerCase().replace(/\s+/g, '')}@example.com`,
       displayName: 'Billing Contact',
       role: 'member',
       status: 'suspended',
@@ -128,12 +128,12 @@ export const MOCK_MEMBERS_BY_ORG_ID: Readonly<
 export const MOCK_AUTH_SESSION: AuthSession = {
   user: {
     id: '00000000-0000-4000-8000-000000000099',
-    email: 'demo@oequ.io',
+    email: 'demo@example.com',
     displayName: 'Demo User',
   },
   claims: {
     sub: '00000000-0000-4000-8000-000000000099',
-    email: 'demo@oequ.io',
+    email: 'demo@example.com',
     org: {
       organizationId: MOCK_ORGANIZATIONS[0].id,
       role: 'owner',

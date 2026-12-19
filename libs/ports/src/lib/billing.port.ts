@@ -15,8 +15,7 @@ import type { OrganizationId } from './models/org.model';
 export type { BillingProviderId } from './billing-provider.model';
 
 /**
- * Billing UI contract. v0.3: mock adapter; v1.0: Stripe via full-stack repo.
- * Loaders accept AbortSignal for rxResource / workspace switch safety.
+ * Billing UI contract. Mock or ЮKassa (`custom`). No payment SDK in the UI.
  */
 export interface BillingPort {
   /** Optional hot stream for shell; prefer rxResource per organizationId in features. */
@@ -48,7 +47,7 @@ export interface BillingPort {
     organizationId: OrganizationId,
   ): Promise<PortResult<BillingSummary>>;
 
-  /** Immediate plan change (mock downgrade; v1.0: Stripe subscription update). */
+  /** Immediate plan change (mock). ЮKassa uses hosted checkout, not this. */
   changePlan(
     organizationId: OrganizationId,
     planId: string,
@@ -64,7 +63,7 @@ export interface BillingPort {
     abortSignal?: AbortSignal,
   ): Promise<PortResult<readonly PaymentMethod[]>>;
 
-  /** Mock: validates test card; v1.0: SetupIntent + attach to Stripe Customer. */
+  /** Mock: test card in memory. ЮKassa collects the card on the bank page. */
   addPaymentMethod(
     organizationId: OrganizationId,
     input: AddPaymentMethodInput,
@@ -85,7 +84,7 @@ export interface BillingPort {
     reason: string,
   ): Promise<PortResult<void>>;
 
-  /** Team per-seat: bump Stripe subscription quantity (and Postgres seats_limit). */
+  /** Team per-seat: mock/CI bump of Postgres seats_limit. ЮKassa does not sync seats this way. */
   syncSubscriptionSeats(
     organizationId: OrganizationId,
     seatQuantity?: number,

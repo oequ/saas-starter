@@ -1,4 +1,4 @@
-import type { ApiKey } from '@oequ/ports';
+import type { ApiKey } from '@gorecore/ports';
 
 import { MOCK_ORGANIZATIONS } from './mock-data';
 
@@ -18,7 +18,7 @@ export const MOCK_API_KEYS_SEED: readonly ApiKey[] = [
     id: 'key_nova_main',
     organizationId: NOVA_ID,
     name: 'Production',
-    tokenPrefix: 'oeq_1aB5cDeF…',
+    tokenPrefix: 'gc_1aB5cDeF…',
     permission: 'full_access',
     domainScope: 'all_domains',
     createdAt: daysAgo(7),

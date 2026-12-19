@@ -18,10 +18,10 @@ interface SyncBody {
 
 function resolveBillingProvider(): string {
   const raw = Deno.env.get('BILLING_PROVIDER')?.trim().toLowerCase();
-  if (raw === 'stripe' || raw === 'custom' || raw === 'mock') {
-    return raw;
+  if (!raw || raw === 'mock') {
+    return 'mock';
   }
-  return 'mock';
+  return 'custom';
 }
 
 Deno.serve(async (req) => {
@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'method not allowed' }, 405);
     }
 
-    // Stripe / custom deploys must not expose unpaid plan upgrades.
+    // Custom (ЮKassa) deploys must not expose unpaid plan upgrades.
     if (resolveBillingProvider() !== 'mock') {
       return jsonResponse({ error: 'mock billing sync disabled' }, 403);
     }

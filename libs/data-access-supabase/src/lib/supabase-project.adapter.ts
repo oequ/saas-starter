@@ -1,6 +1,4 @@
-import type { Provider } from '@angular/core';
-import { type AddProjectMemberInput, type CreateProjectInput, type OrganizationId, type OrganizationProject, type ProjectId, type ProjectMember, type ProjectMemberRole, type ProjectPort, portOk, type PortResult, type UpdateProjectInput, type UpdateProjectMemberRoleInput } from '@oequ/ports';
-import { PROJECT_PORT } from '@oequ/ports-angular';
+import { type AddProjectMemberInput, type CreateProjectInput, type OrganizationId, type OrganizationProject, type ProjectId, type ProjectMember, type ProjectMemberRole, type ProjectPort, portOk, type PortResult, type UpdateProjectInput, type UpdateProjectMemberRoleInput } from '@gorecore/ports';
 
 import { SupabaseClientService } from './supabase-client.service';
 import { supabaseErr } from './supabase-port-error';
@@ -52,7 +50,7 @@ function mapMember(row: DbProjectMemberRow): ProjectMember {
   };
 }
 
-/** Plain ProjectPort adapter — wire via provideSupabaseProject() (no @Injectable). */
+/** Plain ProjectPort adapter. */
 export class SupabaseProjectAdapter implements ProjectPort {
   constructor(private readonly supabase: SupabaseClientService) {}
 
@@ -266,17 +264,3 @@ export class SupabaseProjectAdapter implements ProjectPort {
 }
 
 /** Factory-wired SupabaseProjectAdapter shared as PROJECT_PORT. */
-export function provideSupabaseProject(): Provider[] {
-  return [
-    {
-      provide: SupabaseProjectAdapter,
-      useFactory: (supabase: SupabaseClientService) =>
-        new SupabaseProjectAdapter(supabase),
-      deps: [SupabaseClientService],
-    },
-    {
-      provide: PROJECT_PORT,
-      useExisting: SupabaseProjectAdapter,
-    },
-  ];
-}

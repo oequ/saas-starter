@@ -1,6 +1,4 @@
-import type { Provider } from '@angular/core';
-import { type IntegrationCatalogItem, type IntegrationsPort, type OrganizationId, portOk, type PortResult, type WorkspaceIntegration } from '@oequ/ports';
-import { provideIntegrationsPort } from '@oequ/ports-angular';
+import { type IntegrationCatalogItem, type IntegrationsPort, type OrganizationId, portOk, type PortResult, type WorkspaceIntegration } from '@gorecore/ports';
 
 import {
   cloneMockIntegrationsSeed,
@@ -9,7 +7,7 @@ import {
 import { MOCK_DEMO_EMAIL } from './data/mock-data';
 import { mockErr } from './mock-port-error';
 
-const DEMO_INTEGRATIONS_SNAPSHOT_KEY = 'oequ-demo-integrations';
+const DEMO_INTEGRATIONS_SNAPSHOT_KEY = 'gorecore-demo-integrations';
 const MOCK_LATENCY_MS = 250;
 
 function delay(ms: number): Promise<void> {
@@ -48,7 +46,7 @@ function writeSnapshot(connectedByOrg: Map<string, WorkspaceIntegration[]>): voi
   sessionStorage.setItem(DEMO_INTEGRATIONS_SNAPSHOT_KEY, JSON.stringify(record));
 }
 
-/** Plain IntegrationsPort mock — wire via provideMockIntegrations() (no @Injectable). */
+/** Plain IntegrationsPort mock. */
 export class MockIntegrationsAdapter implements IntegrationsPort {
   private connectedByOrg = readSnapshot() ?? cloneMockIntegrationsSeed();
 
@@ -122,10 +120,3 @@ export class MockIntegrationsAdapter implements IntegrationsPort {
 }
 
 /** Single shared MockIntegrationsAdapter instance for INTEGRATIONS_PORT + concrete class token. */
-export function provideMockIntegrations(): Provider[] {
-  const integrations = new MockIntegrationsAdapter();
-  return [
-    { provide: MockIntegrationsAdapter, useValue: integrations },
-    provideIntegrationsPort(integrations),
-  ];
-}

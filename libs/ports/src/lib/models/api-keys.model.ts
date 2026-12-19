@@ -8,7 +8,7 @@ export interface ApiKey {
   readonly id: string;
   readonly organizationId: OrganizationId;
   readonly name: string;
-  /** Masked token prefix shown in lists (e.g. `oeq_a1b2c3d4…`). */
+  /** Masked token prefix shown in lists (e.g. `gc_a1b2c3d4…`). */
   readonly tokenPrefix: string;
   readonly permission: ApiKeyPermission;
   readonly domainScope: ApiKeyDomainScope;

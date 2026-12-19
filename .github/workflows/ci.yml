@@ -1,178 +1,54 @@
 name: CI
-
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: core-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   lint-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run doctor:self-test
+      - run: npm run core:gate
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm run test:billing:trace
+      - run: npm run test:core:db
+      - run: npm run build:demo -- --base=/saas-starter/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push' && github.repository == 'oequ/saas-starter'
+        with:
+          path: dist/web
 
-      - name: Use npm 11 (lockfile generated with npm 11)
-        run: npm install -g npm@11.6.2
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
-
-      - name: Lint
-        run: npx nx run-many -t lint --all
-
-      - name: Unit tests
-        run: npx nx run-many -t test --projects=ports
-
-      - name: Build demo
-        run: npx nx build demo
-
-      - name: Install Playwright browsers
-        run: npx playwright install chromium --with-deps
-
-      - name: E2E (demo)
-        run: npx nx e2e demo-e2e
-
-  web-e2e:
+  deploy:
+    needs: lint-and-build
+    if: github.event_name == 'push' && github.repository == 'oequ/saas-starter'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Use npm 11
-        run: npm install -g npm@11.6.2
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.101.0
-
-      - name: Start Supabase
-        run: supabase start
-
-      - name: Reset database
-        run: supabase db reset
-
-      - name: Export Supabase keys
-        run: |
-          JSON=$(npx supabase status -o json)
-          echo "SUPABASE_URL=$(echo "$JSON" | jq -r '.API_URL // .APIUrl // "http://localhost:54321"')" >> "$GITHUB_ENV"
-          echo "SUPABASE_ANON_KEY=$(echo "$JSON" | jq -r '.ANON_KEY // .PUBLISHABLE_KEY // empty')" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=$(echo "$JSON" | jq -r '.SERVICE_ROLE_KEY // .SECRET_KEY // empty')" >> "$GITHUB_ENV"
-
-      - name: Wait for Edge (public-v1)
-        run: node scripts/wait-edge-health.mjs 45
-
-      - name: Public API smoke (demo-runs)
-        run: npm run test:demo-runs-http
-
-      - name: Security smoke (block owner member insert)
-        run: npm run test:security:owner-insert
-
-      - name: Security smoke (lock billing plan writes)
-        run: npm run test:security:billing-plan-writes
-
-      - name: Security smoke (billing return_url allowlist)
-        run: npm run test:security:return-url
-
-      - name: Security smoke (invoice SELECT admin-only)
-        run: npm run test:security:invoice-select
-
-      - name: Web Supabase settings
-        run: node scripts/write-web-supabase-settings.mjs
-
-      - name: Verify web auth settings
-        run: |
-          test -f apps/web/src/app/supabase.settings.ts
-          grep -q "requireEmailConfirmation: true" apps/web/src/app/supabase.settings.ts
-          # API URL must be IPv4 loopback — localhost can resolve to ::1 in Chromium.
-          grep -q "url: 'http://127.0.0.1:54321'" apps/web/src/app/supabase.settings.ts
-
-      - name: Auth signup smoke (GoTrue)
-        run: npm run test:auth-signup
-
-      - name: Build web
-        run: npx nx build web
-
-      - name: Install Playwright browsers
-        run: npx playwright install chromium --with-deps
-
-      - name: E2E (web @web)
-        run: npm run e2e:web:release
-
-  api-console-e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Use npm 11
-        run: npm install -g npm@11.6.2
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.101.0
-
-      - name: Start Supabase
-        run: supabase start
-
-      - name: Reset database
-        run: supabase db reset
-
-      - name: Export Supabase keys
-        run: |
-          JSON=$(npx supabase status -o json)
-          echo "SUPABASE_ANON_KEY=$(echo "$JSON" | jq -r '.ANON_KEY // .PUBLISHABLE_KEY // empty')" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=$(echo "$JSON" | jq -r '.SERVICE_ROLE_KEY // .SECRET_KEY // empty')" >> "$GITHUB_ENV"
-
-      - name: Wait for Edge (public-v1)
-        run: node scripts/wait-edge-health.mjs 45
-
-      - name: Supabase settings (web + api-console)
-        run: node scripts/write-web-supabase-settings.mjs
-
-      - name: Build api-console
-        run: npx nx build api-console
-
-      - name: Install Playwright browsers
-        run: npx playwright install chromium --with-deps
-
-      - name: E2E (api-console @api-console)
-        run: npm run e2e:api-console
-        env:
-          CI: '1'
+      - id: deployment
+        uses: actions/deploy-pages@v4

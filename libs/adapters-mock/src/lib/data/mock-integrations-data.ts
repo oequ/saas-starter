@@ -1,7 +1,7 @@
 import type {
   IntegrationCatalogItem,
   WorkspaceIntegration,
-} from '@oequ/ports';
+} from '@gorecore/ports';
 
 import { MOCK_DEMO_EMAIL, MOCK_ORGANIZATIONS } from './mock-data';
 

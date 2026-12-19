@@ -1,13 +1,11 @@
-import type { Provider } from '@angular/core';
-import { type ActivationPort, type ActivationStatus, type OrganizationId, portOk, type PortResult } from '@oequ/ports';
-import { provideActivationPort } from '@oequ/ports-angular';
+import { type ActivationPort, type ActivationStatus, type OrganizationId, portOk, type PortResult } from '@gorecore/ports';
 
 import { MOCK_ORGANIZATIONS } from './data/mock-data';
 
 /** Default demo workspace — activation onboarding not completed until user finishes it. */
 const PARCEL_ORG_ID = MOCK_ORGANIZATIONS[0].id;
 
-const STORAGE_PREFIX = 'oequ:activation:';
+const STORAGE_PREFIX = 'gorecore:activation:';
 
 function readStatus(organizationId: OrganizationId): ActivationStatus | null {
   if (typeof localStorage === 'undefined') {
@@ -37,7 +35,7 @@ function removeStatus(organizationId: OrganizationId): void {
   localStorage.removeItem(`${STORAGE_PREFIX}${organizationId}`);
 }
 
-/** Plain ActivationPort mock — wire via provideMockActivation() (no @Injectable). */
+/** Plain ActivationPort mock. */
 export class MockActivationAdapter implements ActivationPort {
   private readonly mockOrgIds = new Set(
     MOCK_ORGANIZATIONS.map((org) => org.id),
@@ -98,10 +96,3 @@ export class MockActivationAdapter implements ActivationPort {
 }
 
 /** Single shared MockActivationAdapter instance for ACTIVATION_PORT + concrete class token. */
-export function provideMockActivation(): Provider[] {
-  const activation = new MockActivationAdapter();
-  return [
-    { provide: MockActivationAdapter, useValue: activation },
-    provideActivationPort(activation),
-  ];
-}

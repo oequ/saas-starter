@@ -1,6 +1,4 @@
-import { type Provider } from '@angular/core';
-import { isValidOrganizationSlug, type CreateOrganizationInput, type InviteMemberInput, type UpdateMemberRoleInput, type Organization, type OrganizationId, type OrganizationMember, type OrgPort, type OrgRole, portOk, type PortResult, type UpdateOrganizationInput } from '@oequ/ports';
-import { ORG_PORT } from '@oequ/ports-angular';
+import { isValidOrganizationSlug, type CreateOrganizationInput, type InviteMemberInput, type UpdateMemberRoleInput, type Organization, type OrganizationId, type OrganizationMember, type OrgPort, type OrgRole, portOk, type PortResult, type UpdateOrganizationInput } from '@gorecore/ports';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
 import { SupabaseAuthAdapter } from './supabase-auth.adapter';
@@ -113,7 +111,7 @@ function mapInvitation(row: DbOrganizationInvitation): OrganizationMember {
   };
 }
 
-/** Plain OrgPort adapter — wire via provideSupabaseOrg() (no @Injectable). */
+/** Plain OrgPort adapter. */
 export class SupabaseOrgAdapter implements OrgPort {
   private readonly organizationsSubject = new BehaviorSubject<
     readonly Organization[]
@@ -563,18 +561,4 @@ export class SupabaseOrgAdapter implements OrgPort {
     await this.applyActiveOrganization(null, true);
     return portOk(undefined);
   }
-}
-
-export function provideSupabaseOrg(): Provider[] {
-  return [
-    {
-      provide: SupabaseOrgAdapter,
-      useFactory: (
-        supabase: SupabaseClientService,
-        auth: SupabaseAuthAdapter,
-      ) => new SupabaseOrgAdapter(supabase, auth),
-      deps: [SupabaseClientService, SupabaseAuthAdapter],
-    },
-    { provide: ORG_PORT, useExisting: SupabaseOrgAdapter },
-  ];
 }

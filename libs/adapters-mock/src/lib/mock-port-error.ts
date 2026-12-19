@@ -3,7 +3,7 @@ import {
   type PortError,
   type PortErrorCode,
   type PortResult,
-} from '@oequ/ports';
+} from '@gorecore/ports';
 
 export function mockErr<T>(
   code: PortErrorCode,

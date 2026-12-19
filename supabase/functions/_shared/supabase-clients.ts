@@ -1,5 +1,11 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.49.1';
 
+import { diagnosticFetch } from './request-diagnostics.ts';
+
+const monitoredFetch = diagnosticFetch(event => {
+  console.warn(JSON.stringify({ event: 'supabase.request_failed', ...event }));
+});
+
 function requireEnv(name: string): string {
   const value = Deno.env.get(name);
   if (!value) {
@@ -8,23 +14,25 @@ function requireEnv(name: string): string {
   return value;
 }
 
-export function createUserClient(req: Request): SupabaseClient {
+export function createUserClient(req: Request, send = monitoredFetch): SupabaseClient {
   const authHeader = req.headers.get('Authorization') ?? '';
   return createClient(
     requireEnv('SUPABASE_URL'),
     requireEnv('SUPABASE_ANON_KEY'),
     {
       global: {
+        fetch: send,
         headers: { Authorization: authHeader },
       },
     },
   );
 }
 
-export function createServiceClient(): SupabaseClient {
+export function createServiceClient(send = monitoredFetch): SupabaseClient {
   return createClient(
     requireEnv('SUPABASE_URL'),
     requireEnv('SUPABASE_SERVICE_ROLE_KEY'),
+    { global: { fetch: send } },
   );
 }
 

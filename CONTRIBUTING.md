@@ -1,58 +1,114 @@
-# Contributing
+# Участие
 
-Thank you for considering a contribution to **Oequ SaaS Starter**.
+Спасибо за вклад в Gorecore.
 
-## Getting started
+Как устроены публичные документы:
+
+- [README.md](README.md) — что такое Gorecore и как запустить Core;
+- [AGENTS.md](AGENTS.md) — правила для coding agents;
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — правила участия;
+- [SECURITY.md](SECURITY.md) — как сообщать об уязвимостях;
+- этот файл — как человек вносит изменения.
+
+Коммиты и документация пишутся на русском языке, в повелительном наклонении:
+
+```text
+fix: исправить проверку подписки
+feat: добавить страницу участников
+chore: обновить зависимости
+docs: уточнить quick start
+```
+
+## Ветки
+
+Создавайте ветку от `main`:
+
+```text
+feat/...
+fix/...
+docs/...
+chore/...
+```
+
+**Не коммитьте и не пушьте напрямую в `main`.**
+
+Изменения попадают в `main` только через pull request в GitHub.
+
+Один pull request должен содержать один логический набор изменений.
+
+## Что нельзя добавлять в репозиторий
+
+Не коммитьте:
+
+- `.env`
+- `.env.local`
+- `supabase/.env`
+- реальные API-ключи и платёжные credentials
+- `docs/internal/`
+- закрытые production-компоненты, не входящие в Gorecore Core
+
+Gorecore Core — open-source SaaS foundation. Дополнительные production-компоненты распространяются отдельно и не должны добавляться в этот репозиторий даже временно.
+
+Адаптеры в `libs/` используют обычные классы (`new`) и не используют DI-контейнер.
+
+Не заявляйте в UI, README или документации сертификацию по 152-ФЗ.
+
+## Перед pull request
+
+GitHub Actions автоматически проверяет изменения в pull request и изменения в `main`.
+
+Проверки этого gate связаны с контрактами Core через [INVARIANTS.md](INVARIANTS.md).
+
+Перед pull request запустите Core Gate:
 
 ```bash
-npm install
-npx nx serve demo        # mock demo at localhost:4200
+npm run core:gate
 ```
 
-For the full-stack app see the [README](./README.md#full-stack-supabase-local).
+Команда оркестрирует `doctor`, `check:ports-pure`, `check:brand`, `check:repo`, контрактные проверки `test:auth:email-otp` и `build`. Настоящий Auth-прогон выполняется отдельно по [инструкции Email OTP](docs/EMAIL_OTP.md).
 
-## Development workflow
-
-1. **Branch** from `main` with a descriptive human-readable name (`fix/...`, `feat/...`, `docs/...`, `chore/...`). Do not use agent/platform prefixes (`cursor/…`) or opaque ID suffixes.
-2. Make changes — one logical change per commit.
-3. Run checks locally before pushing:
+Проверка механизма Doctor:
 
 ```bash
-npx nx run-many -t lint
-npx nx run-many -t test --projects=ports
-npx nx build web
+npm run doctor:self-test
 ```
 
-4. Open a pull request against `main`.
+Для полного локального security-контура дополнительно требуется Docker:
 
-## Architecture rules
-
-- Features depend on `@oequ/ports` tokens only — never import adapters or Supabase/Stripe SDKs.
-- Standalone components only — no `NgModule`.
-- Signal-first: `input()`, `output()`, `computed()`, `resource()`.
-- Built-in control flow: `@if`, `@for`, `@switch`.
-- See [AGENTS.md](./AGENTS.md) for the full constraint table.
-
-## Commit messages
-
-Use a short imperative subject line:
-
-```
-fix(auth): handle expired session gracefully
-feat(billing): add invoice PDF download
-docs: update STRIPE_LOCAL runbook
+```bash
+npm run db:start
+npm run db:reset
+npm run test:security
 ```
 
-## Code style
+Проверка `test:security:return-url` требует запущенный локальный Edge Functions server:
 
-- Prettier formats on save (see `.prettierrc`).
-- ESLint enforces Angular, TypeScript, and Nx boundary rules.
-- All repository text (commits, comments, docs) must be in English.
+```bash
+npm run functions:serve
+```
 
-## Reporting bugs
+Если Docker недоступен, запускайте docker-free проверки и указывайте это в описании pull request. Не представляйте database-dependent security smokes как пройденные без фактического запуска.
 
-Open a [GitHub issue](../../issues) with steps to reproduce, expected vs actual behavior, and browser/OS info.
+## Изменения схемы
 
-## License
+Core использует baseline:
 
-By contributing you agree that your contributions will be licensed under the [MIT License](./LICENSE).
+```text
+supabase/migrations/0000_core.sql
+```
+
+После изменения baseline обновите локальную базу:
+
+```bash
+npm run db:reset
+```
+
+Перед отправкой pull request убедитесь, что локальные проверки соответствуют изменённому коду и схеме.
+
+## Что проверяет CI
+
+Gorecore CI проверяет базовый контракт Gorecore Core: архитектурные границы, публичную идентичность (`check:brand`), Gorecore Doctor, сборку и связанные с ними проверки.
+
+Database-dependent security smokes выполняются локально с Docker.
+
+Не добавляйте в публичный CI внутренние production-инструменты или закрытые проверки.
