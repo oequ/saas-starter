@@ -15,7 +15,7 @@
 В корне Gorecore выполните `npm ci`, затем `npm run core:gate`. Для повторной упаковки отдельно доступна команда `npm run core:pack`. Скопируйте архив из `dist/packages` в каталог vendor продукта и установите из корня продукта.
 
 ```sh
-npm install ./vendor/gorecore-core-0.2.0-rc.5.tgz
+npm install ./vendor/gorecore-core-0.2.0-rc.9.tgz
 ```
 
 Минимальная сборка с входом для приложения на Vite выглядит так.

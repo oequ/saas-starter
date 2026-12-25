@@ -1,10 +1,9 @@
 import type { PaymentTrace } from './payment-trace.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.49.1';
 
-import { applyPaymentOnce } from './billing-rpc.ts';
+import { commitPayment, recordReview } from './billing-rpc.ts';
 import {
   isPaidPlanId,
-  YOOKASSA_BILLING_PROVIDER,
   YOOKASSA_PURPOSE_PLAN,
 } from './plan-pricing.ts';
 import { getYooKassaPayment, type YooKassaPayment } from './yookassa.ts';
@@ -15,41 +14,10 @@ export interface YooKassaFulfillResult {
   readonly paid: boolean;
   readonly fulfilled: boolean;
   readonly idempotent: boolean;
+  readonly needsReview?: boolean;
   readonly kind: 'plan' | 'unknown';
   readonly planId?: string;
   readonly currentPeriodEnd?: string | null;
-}
-
-function invoiceMinorUnits(value: string): number {
-  const n = Number.parseFloat(value);
-  if (!Number.isFinite(n)) {
-    return 0;
-  }
-  return Math.round(n * 100);
-}
-
-async function upsertYooKassaPaidInvoice(
-  admin: SupabaseClient,
-  organizationId: string,
-  payment: YooKassaPayment,
-): Promise<void> {
-  const minor = invoiceMinorUnits(payment.amount.value);
-  const { error } = await admin.rpc('upsert_organization_invoice', {
-    p_organization_id: organizationId,
-    p_provider: YOOKASSA_BILLING_PROVIDER,
-    p_external_invoice_id: payment.id,
-    p_invoice_number: payment.id,
-    p_amount_due: minor,
-    p_amount_paid: minor,
-    p_currency: (payment.amount.currency || 'RUB').toLowerCase(),
-    p_status: 'paid',
-    p_invoice_created_at: payment.created_at ?? new Date().toISOString(),
-    p_hosted_url: '',
-    p_invoice_pdf: '',
-  });
-  if (error) {
-    throw new Error(`upsert_organization_invoice: ${error.message}`);
-  }
 }
 
 /**
@@ -97,20 +65,32 @@ export async function fulfillYooKassaPaymentIfSucceeded(
   }
 
   const planId = payment.metadata?.plan_id?.trim() ?? '';
-  if (!isPaidPlanId(planId)) {
-    throw new Error('Invalid metadata.plan_id');
-  }
-
+  if (payment.id !== paymentId) throw new Error('Payment reference mismatch');
+  const orderId = payment.metadata?.order_id;
   trace?.stage('subscription');
-  const receipt = await applyPaymentOnce(admin, orgId, planId, payment.id);
+  let receipt;
+  // Older manual checkouts have no mode. Do not treat an explicitly marked
+  // recurring charge as a manual period or initiate any additional charges.
+  const mode = payment.metadata?.billing_mode;
+  if (mode !== undefined && mode !== 'manual') {
+    receipt = await recordReview(admin, orgId, payment.id, payment.id, 'automatic', payment.amount);
+  } else {
+    if (orderId === undefined && !isPaidPlanId(planId)) throw new Error('Invalid metadata.plan_id');
+    receipt = await commitPayment(admin, orgId, planId, payment.id, payment.amount, payment.created_at,
+      orderId, payment.metadata?.user_id);
+  }
   trace?.mark(receipt.result);
   if (receipt.result === 'needs_review') {
-    throw new Error('Legacy payment requires reconciliation');
+    if (!receipt.queued) throw new Error('Payment requires reconciliation');
+    return { ...base, planId, needsReview: true, idempotent: receipt.duplicate };
   }
 
-  // A retry can repair the invoice without extending the committed subscription.
+  // The intent is durable even if this immediate attempt is interrupted.
   trace?.stage('invoice');
-  await upsertYooKassaPaidInvoice(admin, orgId, payment);
+  const { data, error } = await admin.rpc('finish_billing_invoice', {
+    p_org: orgId, p_payment: payment.id,
+  });
+  if (error || data !== true) throw new Error('Invoice not confirmed');
   trace?.mark('saved');
   return {
     ...base,

@@ -39,6 +39,9 @@ begin
     assert sqlerrm = 'Payment receipt mismatch';
   end;
 
+  assert public.apply_yookassa_payment_once(org,'team','held')->>'result'='needs_review';
+  assert (select plan_id='pro' from public.organizations where id=org);
+  update public.organization_billing set current_period_end=now() where organization_id=org;
   perform public.apply_yookassa_payment_once(org,'team','test-b');
   replay := public.apply_yookassa_payment_once(org,'pro','test-a');
   assert replay->>'result' = 'duplicate';

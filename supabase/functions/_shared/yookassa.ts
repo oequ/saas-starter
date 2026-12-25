@@ -76,7 +76,10 @@ export async function createYooKassaPayment(input: {
     const orgId = input.metadata.org_id?.trim() ?? '';
     const planId = input.metadata.plan_id?.trim() ?? '';
     const nonce = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-    const paymentId = `smoke.plan.${orgId}.${planId}.${nonce}`;
+    const paymentId = input.metadata.order_id
+      ? ['smoke', 'order', orgId, planId, input.metadata.order_id, input.metadata.user_id,
+         input.amountValue.replace('.', ''), nonce].join('.')
+      : `smoke.plan.${orgId}.${planId}.${nonce}`;
     return {
       id: paymentId,
       status: 'pending',
@@ -125,6 +128,26 @@ export async function createYooKassaPayment(input: {
   return body;
 }
 
+export async function getYooKassaRefund(
+  refundId: string, onResponse?: (status: number) => void,
+): Promise<{ id: string; payment_id: string; status: string; amount: YooKassaPayment['amount'] }> {
+  if (Deno.env.get('YOOKASSA_SMOKE_STUB')?.trim() === '1') {
+    throw new Error('Refund verification requires a provider or isolated transport');
+  }
+  const { shopId, secret } = platformCredentials();
+  const response = await fetch(`${API_BASE}/refunds/${encodeURIComponent(refundId)}`, {
+    method: 'GET', headers: { Authorization: basicAuthHeader(shopId, secret) },
+  });
+  onResponse?.(response.status);
+  if (!response.ok) throw new Error('Refund verification failed');
+  const refund = await response.json();
+  if (refund.id !== refundId || refund.status !== 'succeeded' ||
+      typeof refund.payment_id !== 'string' || !refund.payment_id.trim()) {
+    throw new Error('Unexpected refund');
+  }
+  return refund;
+}
+
 function smokeStubPayment(paymentId: string): YooKassaPayment | null {
   if (Deno.env.get('YOOKASSA_SMOKE_STUB')?.trim() !== '1') {
     return null;
@@ -153,6 +176,14 @@ function smokeStubPayment(paymentId: string): YooKassaPayment | null {
     };
   }
 
+  if (kind === 'order') {
+    const [, , org_id, plan_id, order_id, user_id, minor] = parts;
+    return {
+      id: paymentId, status: 'succeeded', paid: true, test: true,
+      amount: { value: (Number(minor) / 100).toFixed(2), currency: 'RUB' },
+      metadata: { org_id, plan_id, order_id, user_id, purpose: YOOKASSA_PURPOSE_PLAN },
+    };
+  }
   if (kind === 'plan') {
     const orgId = parts[2] ?? '';
     const planId = parts[3] ?? '';

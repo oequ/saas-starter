@@ -11,7 +11,8 @@ const result = spawnSync(process.execPath, [npmCli, 'run', 'build'], {
     ...process.env,
     VITE_GORECORE_PORTS: 'supabase',
     VITE_SUPABASE_URL: 'http://127.0.0.1:54321',
-    VITE_SUPABASE_ANON_KEY: 'core-gate-placeholder',
+    VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_example',
+    VITE_SUPABASE_ANON_KEY: '',
   },
 });
 

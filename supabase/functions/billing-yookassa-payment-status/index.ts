@@ -71,7 +71,7 @@ async function handle(req: Request, trace: PaymentTrace) {
         idempotent: result.idempotent,
         kind: result.kind,
         plan_id: result.planId ?? null,
-        outcome:
+        outcome: result.needsReview ? 'needs_review' :
           result.status === 'canceled'
             ? 'canceled'
             : result.fulfilled

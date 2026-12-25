@@ -41,7 +41,24 @@ test('upgrade applies only new SQL and never removes modules implicitly', () => 
   const base = assemble(['workspaces']).lock;
   const billing = assemble(['billing']).lock;
   assert.deepEqual(plan(auth,base), base.migrations);
-  assert.deepEqual(plan(base,billing), ['0037_atomic_payment.sql']);
+  assert.throws(() => plan(base,billing), /Out-of-order migration 0037_atomic_payment/);
+  const previous = JSON.parse(readFileSync(new URL('../supabase/releases/0.2.0-rc.5.json', import.meta.url), 'utf8'));
+  const delta = ['20261225163300_workspace_roles.sql'];
+  const terms = '20261225172200_plan_terms.sql';
+  const prior = JSON.parse(readFileSync(new URL('../supabase/releases/0.2.0-rc.6.json', import.meta.url), 'utf8'));
+  const periods = '20261225174600_subscription_periods.sql';
+  const versioned = JSON.parse(readFileSync(new URL('../supabase/releases/0.2.0-rc.7.json', import.meta.url), 'utf8'));
+  const jobs = '20261225181500_billing_jobs.sql';
+  const prepaid = JSON.parse(readFileSync(new URL('../supabase/releases/0.2.0-rc.8.json', import.meta.url), 'utf8'));
+  assert.deepEqual(plan(prepaid, verify()), [jobs]);
+  assert.deepEqual(plan(versioned, verify()), [periods, jobs]);
+  assert.deepEqual(plan(prior, verify()), [terms, periods, jobs]);
+  assert.deepEqual(plan(previous, verify()), [...delta, terms, periods, jobs]);
+  const workspace = { ...base, version: previous.version, manifest: previous.manifest,
+    migrations: previous.definition.modules.workspaces.migrations,
+    hashes: Object.fromEntries(Object.entries(base.hashes).filter(([name]) => name !== 'migrations/' + delta[0])) };
+  assert.deepEqual(plan(workspace,base), delta);
+  assert.deepEqual(plan(workspace,billing), ['0037_atomic_payment.sql', ...delta, terms, periods, jobs]);
   assert.deepEqual(plan(billing,billing), []);
   assert.throws(() => plan(billing,base), /removal/);
   assert.throws(() => plan({...base,migrations:[]},billing));
@@ -50,7 +67,7 @@ test('upgrade applies only new SQL and never removes modules implicitly', () => 
 test('reject drift, downgrade and out of order files', () => {
   const old = assemble(['workspaces']).lock;
   const next = structuredClone(old);
-  const added = '0037_sample.sql';
+  const added = '20990101000000_sample.sql';
   next.migrations.push(added);
   assert.deepEqual(upgrade(old,next),[added]);
   assert.throws(() => upgrade(old,{...next,version:'0.0.1'}), /Downgrade/);
