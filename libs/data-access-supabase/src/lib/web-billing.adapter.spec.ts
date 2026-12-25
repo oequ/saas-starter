@@ -19,6 +19,33 @@ function setup(rpc: () => Promise<unknown>) {
 }
 
 describe('Production billing', () => {
+  it('schedules a stop and resumes without replacing the paid period', async () => {
+    const rpc = vi.fn(async (_method?: string, args?: {p_org: string; p_cancel: boolean}) => ({
+      data: {organization_id: args?.p_org, cancel_at_period_end: args?.p_cancel, period_end:'2027-01-01T00:00:00Z'},
+    }));
+    const { port } = setup(rpc);
+    expect((await port.cancelSubscription('a','')).ok).toBe(true);
+    expect(rpc).toHaveBeenCalledWith('set_plan_cancellation',{p_org:'a',p_cancel:true});
+    expect((await port.versions!.setCancellation!('a',false)).ok).toBe(true);
+    expect(rpc).toHaveBeenCalledWith('set_plan_cancellation',{p_org:'a',p_cancel:false});
+    const missing = setup(async () => ({ data:null }));
+    expect((await missing.port.cancelSubscription('a','')).ok).toBe(false);
+  });
+
+  it('distinguishes an empty catalog from legacy pricing', async () => {
+    for (const data of [null, []]) {
+      const { port } = setup(async () => ({ data }));
+      expect(await port.versions!.list()).toMatchObject({ ok: true, data });
+    }
+  });
+
+  it('keeps personal grants separate from workspace decisions', async () => {
+    const data = { feature: 'reports', scope: 'personal', organization_id: null, allowed: true };
+    const { port } = setup(async () => ({ data }));
+    expect(await port.versions!.access('reports')).toMatchObject({ ok: true, data });
+    expect((await port.versions!.access('reports', 'other')).ok).toBe(false);
+  });
+
   it('uses the server snapshot and preserves zero usage without a simulator', async () => {
     const { port, emitted } = setup(async () => ({ data: row }));
     const result = await port.getSummary('a');

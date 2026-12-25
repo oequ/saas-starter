@@ -56,7 +56,7 @@ Server-only зависимости и возможности остаются з
 Клиентский пакет и серверный набор используют единый номер релиза. Применённые миграции сохраняют порядок и контрольные суммы. Функции подключаются по зависимостям модулей.
 
 - **Канон:** [Серверные модули и обновления](docs/SERVER_MODULES.md)
-- **Checks:** `npm run test:core:server`, `npm run core:pack`, отдельно `npm run test:core:db`
+- **Checks:** `npm run test:core:server`, `npm run test:core:product`, `npm run core:pack`, отдельно `npm run test:core:db`
 - **Coverage:** `static + runtime`
 
 ## Security
@@ -66,7 +66,7 @@ Server-only зависимости и возможности остаются з
 Tenant-данные изолируются через RLS.
 
 - **Канон:** [SECURITY.md → Что считать уязвимостью](SECURITY.md#что-считать-уязвимостью) (tenant isolation / RLS); `supabase/migrations`.
-- **Checks:** диагностики Gorecore Doctor `GC-003`, `GC-006`; `npm run test:security:owner-insert`; `npm run test:security:invoice-select`; `npm run test:security:billing-plan-writes`
+- **Checks:** диагностики Gorecore Doctor `GC-003`, `GC-006`; [`npm run test:core:db`](scripts/test-workspace-access.sql); `npm run test:security:owner-insert`; `npm run test:security:invoice-select`; `npm run test:security:billing-plan-writes`
 - **Coverage:** `static + runtime`
 
 ### SEC-002

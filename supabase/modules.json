@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0-rc.5",
+  "version": "0.2.0-rc.9",
   "modules": {
     "auth": {
       "functions": { "auth-change-pending-email": false },
@@ -7,10 +7,10 @@
     },
     "workspaces": {
       "requires": ["auth"],
-      "migrations": ["0000_core.sql", "0036_onboarding.sql"]
+      "migrations": ["0000_core.sql", "0036_onboarding.sql", "20261225163300_workspace_roles.sql"]
     },
     "billing": {
-      "migrations": ["0037_atomic_payment.sql"],
+      "migrations": ["0037_atomic_payment.sql", "20261225172200_plan_terms.sql", "20261225174600_subscription_periods.sql", "20261225181500_billing_jobs.sql"],
       "requires": ["workspaces"],
       "functions": {
         "billing-list-invoices": true,

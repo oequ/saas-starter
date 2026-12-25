@@ -155,6 +155,8 @@ Core Gate запускается через GitHub Actions.
 
 Следующий шаг — локальный запуск Supabase-адаптера. Для него используются Docker и [Supabase CLI](https://supabase.com/docs/guides/cli), подключённый через devDependencies проекта.
 
+После обновления проекта сначала выполните `npm ci`. Раздел `[local_smtp]` в конфигурации локальной почты требует CLI версии 2.108.0 или новее. При переносе своего проекта обновите CLI до смены имени раздела. См. [руководство Supabase по переходу на CLI v3](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3).
+
 ```bash
 npm run db:start
 npm run db:reset
@@ -165,11 +167,11 @@ npm run db:reset
 ```text
 VITE_GORECORE_PORTS=supabase
 VITE_SUPABASE_URL=http://127.0.0.1:54321
-VITE_SUPABASE_ANON_KEY=<anon из supabase status>
+VITE_SUPABASE_PUBLISHABLE_KEY=<publishable из supabase status>
 VITE_BILLING_PROVIDER=custom
 ```
 
-`.env.local` остаётся локальным файлом окружения.
+`.env.local` остаётся локальным файлом окружения. Для прежнего ключа `anon` оставьте `VITE_SUPABASE_PUBLISHABLE_KEY` пустым и задайте `VITE_SUPABASE_ANON_KEY`. Если заполнены обе переменные, приоритет у publishable. Используйте в браузере только [публичные ключи Supabase](https://supabase.com/docs/guides/api/api-keys). Ключи `secret` и `service_role` должны оставаться на сервере.
 
 `VITE_BILLING_PROVIDER=custom` выбирает внешний billing-адаптер. В текущей реализации Gorecore Core этот адаптер работает через ЮKassa.
 

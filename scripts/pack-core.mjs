@@ -70,8 +70,9 @@ const pkg = {
 };
 pkg.exports['./server.json'] = './server.json';
 writeFileSync(join(out,'server.json'), JSON.stringify(server,null,2));
-copyFileSync('scripts/check-core-install.mjs',join(out,'check-server.mjs'));
-copyFileSync('LICENSE',join(out,'LICENSE'));
+// Preserve the published archive's line endings regardless of Git checkout settings.
+writeFileSync(join(out,'check-server.mjs'),readFileSync('scripts/check-core-install.mjs','utf8').replace(/\r\n/g,'\n'));
+writeFileSync(join(out,'LICENSE'),readFileSync('LICENSE','utf8').replace(/\r?\n/g,'\r\n'));
 writeFileSync(join(out,'package.json'), JSON.stringify(pkg,null,2));
 const probe = join(consumer, 'consumer.mts');
 copyFileSync('scripts/fixtures/core-consumer.mts', probe);

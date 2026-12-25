@@ -6,6 +6,7 @@ import { isSourceName, lineOf, rel, walkFiles } from './walk.mjs';
 const VITE_ALLOW = new Set([
   'VITE_GORECORE_PORTS',
   'VITE_SUPABASE_URL',
+  'VITE_SUPABASE_PUBLISHABLE_KEY',
   'VITE_SUPABASE_ANON_KEY',
   'VITE_BILLING_PROVIDER',
 ]);

@@ -1,4 +1,5 @@
 import { DEFAULT_BILLING_PLANS } from '@gorecore/ports';
+import type { VersionedBillingPort } from '@gorecore/ports';
 import { checkoutBillableSeatCount, effectiveTeamSeatsLimitFromSnapshot, isPerSeatBillingPlan, portOk, resolveCurrentPlanId, TEAM_PLAN_MAX_SEATS, type AddPaymentMethodInput, type BillingPort, type BillingPlan, type BillingSummary, type CheckoutSession, type Invoice, type InvoiceListPage, type InvoiceStatus, type OrganizationId, type PaymentMethod, type PortalSession, type PortResult, type SubscriptionStatus } from '@gorecore/ports';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
@@ -32,6 +33,7 @@ const PLAN_NAMES: Readonly<Record<string, string>> = {
 };
 
 export class WebBillingAdapter implements BillingPort {
+  readonly versions?: VersionedBillingPort;
   private readonly summaries = new BehaviorSubject<BillingSummary | null>(null);
   readonly summary$: Observable<BillingSummary | null> = this.summaries.asObservable();
   private request = 0;
@@ -44,6 +46,33 @@ export class WebBillingAdapter implements BillingPort {
     private readonly config: SupabaseConfig,
   ) {
     if (!this.isYooKassaEnabled() && !simulator) throw new Error('Missing billing simulator');
+    if (this.isYooKassaEnabled()) {
+      this.versions = {
+        list: async () => {
+          const client = this.supabase.getClient();
+          if (!client) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+          const { data, error } = await client.rpc('list_plan_versions');
+          if (error || (data !== null && !Array.isArray(data))) {
+            return supabaseErr('UNAVAILABLE', 'billingCatalogUnavailable');
+          }
+          return portOk(data);
+        },
+        checkout: (org, plan, revision) => this.createYooKassaPlanCheckout(org, plan, revision),
+        setCancellation: (org, stop) => this.setCancellation(org, stop),
+        access: async (feature, org) => {
+          const client = this.supabase.getClient();
+          if (!client) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+          const { data, error } = await client.rpc('get_plan_access', {
+            p_feature: feature, p_org: org ?? null,
+          });
+          if (error || !data || typeof data.allowed !== 'boolean' || data.feature !== feature ||
+              data.organization_id !== (org ?? null) || data.scope !== (org == null ? 'personal' : 'workspace')) {
+            return supabaseErr('UNAVAILABLE', 'billingAccessUnavailable');
+          }
+          return portOk(data);
+        },
+      };
+    }
   }
 
   private get mock() {
@@ -259,10 +288,22 @@ export class WebBillingAdapter implements BillingPort {
     reason: string,
   ): Promise<PortResult<void>> {
     if (this.isYooKassaEnabled()) {
-      return supabaseErr('VALIDATION', 'billingCancelNotSupported');
+      return this.setCancellation(organizationId, true);
     }
 
     return this.mock.cancelSubscription(organizationId, reason);
+  }
+
+  private async setCancellation(org: OrganizationId, stop: boolean): Promise<PortResult<void>> {
+    const client = this.supabase.getClient();
+    if (!client) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+    const { data, error } = await client.rpc('set_plan_cancellation', { p_org: org, p_cancel: stop });
+    if (error || data?.organization_id !== org || data?.cancel_at_period_end !== stop ||
+        typeof data?.period_end !== 'string' || !Number.isFinite(Date.parse(data.period_end))) {
+      return supabaseErr('UNAVAILABLE', 'billingCancellationUnavailable');
+    }
+    if (this.summaries.value?.organizationId === org) this.clearSummary();
+    return portOk(undefined);
   }
 
   async syncSubscriptionSeats(
@@ -307,8 +348,9 @@ export class WebBillingAdapter implements BillingPort {
   private async createYooKassaPlanCheckout(
     organizationId: OrganizationId,
     planId: string,
+    revision?: number,
   ): Promise<PortResult<CheckoutSession>> {
-    if (planId === 'free') {
+    if (planId === 'free' && revision === undefined) {
       return supabaseErr('VALIDATION', 'billingDowngradeOnly');
     }
 
@@ -325,12 +367,17 @@ export class WebBillingAdapter implements BillingPort {
           organization_id: organizationId,
           kind: 'plan',
           plan_id: planId,
+            ...(revision === undefined ? {} : { revision }),
           return_url: returnUrl,
         },
       },
     );
 
     if (error) {
+      if (error.context?.status === 409) {
+        const conflict = await error.context.json().catch(() => null);
+        if (conflict?.outcome === 'needs_review') return supabaseErr('VALIDATION', 'billingReviewRequired');
+      }
       return supabaseErr('UNAVAILABLE', error.message);
     }
 
@@ -373,12 +420,13 @@ export class WebBillingAdapter implements BillingPort {
     }
 
     if (paymentId) {
-      await this.pollYooKassaPayment(organizationId, paymentId);
+      const state = await this.pollYooKassaPayment(organizationId, paymentId);
       try {
         sessionStorage.removeItem(YOOKASSA_PAYMENT_STORAGE_KEY);
       } catch {
         // ignore
       }
+      if (state === 'needs_review') return supabaseErr('VALIDATION', 'billingReviewRequired');
     }
 
     return this.getSummary(organizationId);
@@ -387,7 +435,7 @@ export class WebBillingAdapter implements BillingPort {
   private async pollYooKassaPayment(
     organizationId: OrganizationId,
     paymentId: string,
-  ): Promise<'fulfilled' | 'canceled' | 'pending'> {
+  ): Promise<'fulfilled' | 'canceled' | 'pending' | 'needs_review'> {
     const client = this.supabase.getClient();
     if (!client) {
       return 'pending';
@@ -405,7 +453,7 @@ export class WebBillingAdapter implements BillingPort {
       );
       if (!error) {
         const outcome = (data as { outcome?: string } | null)?.outcome;
-        if (outcome === 'fulfilled' || outcome === 'canceled') {
+        if (outcome === 'fulfilled' || outcome === 'canceled' || outcome === 'needs_review') {
           return outcome;
         }
       }
@@ -473,8 +521,7 @@ export class WebBillingAdapter implements BillingPort {
       status,
       currentPeriodEnd:
         snapshot.current_period_end ?? summary.currentPeriodEnd,
-      cancelAtPeriodEnd:
-        (snapshot.cancel_at_period_end ?? false) || summary.cancelAtPeriodEnd,
+      cancelAtPeriodEnd: snapshot.cancel_at_period_end ?? summary.cancelAtPeriodEnd,
       meters,
     };
   }

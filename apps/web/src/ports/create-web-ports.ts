@@ -6,6 +6,7 @@ import {
 import { MockBillingAdapter } from '@gorecore/adapters-mock';
 import { createDemoPorts } from './create-demo-ports';
 import { resolvePortsMode } from './ports-mode';
+import { resolveSupabaseBrowserKey } from './supabase-browser-key';
 
 function compose(core: Core, config: SupabaseConfig): AppPorts {
   return {
@@ -38,7 +39,10 @@ export function createAppPorts(): AppPorts {
   const mode = resolvePortsMode();
   if (mode === 'supabase') {
     const url = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim();
-    const anonKey = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+    const anonKey = resolveSupabaseBrowserKey(
+      import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      import.meta.env.VITE_SUPABASE_ANON_KEY,
+    );
     const billingProviderRaw = String(
       import.meta.env.VITE_BILLING_PROVIDER ?? '',
     )

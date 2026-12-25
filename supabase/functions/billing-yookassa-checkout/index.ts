@@ -22,6 +22,7 @@ interface CheckoutBody {
   organization_id?: string;
   kind?: string;
   plan_id?: string;
+  revision?: number;
   return_url?: string;
 }
 
@@ -68,26 +69,49 @@ async function handle(req: Request, trace: PaymentTrace) {
     await assertOrgAdmin(userClient, organizationId, user.id);
 
     const planId = body.plan_id?.trim().toLowerCase() ?? '';
-    if (!isPaidPlanId(planId)) {
-      return jsonResponse({ error: 'plan_id must be pro or team' }, 400, req);
+    if (body.revision !== undefined && (!Number.isSafeInteger(body.revision) || body.revision < 1)) {
+      return jsonResponse({ error: 'Invalid price revision' }, 400, req);
+    }
+    const { data: order, error } = await userClient.rpc('open_plan_order', {
+      p_org: organizationId, p_plan: planId, p_revision: body.revision ?? null,
+    });
+    if (error?.code === '22023') {
+      return jsonResponse({ error: 'Offer unavailable. Refresh the catalog.' }, 409, req);
+    }
+    if (error) throw new Error('Order creation failed');
+    if (order?.result === 'needs_review' && order.queued === true) {
+      trace.mark('needs_review');
+      return jsonResponse({ outcome: 'needs_review', error: 'billingReviewRequired' }, 409, req);
+    }
+    let amountValue: string;
+    if (order) {
+      if (!Number.isSafeInteger(order.amount_minor) || order.amount_minor <= 0 ||
+          order.currency !== 'RUB' || !order.order_id || order.revision !== body.revision ||
+          order.plan_key !== planId) throw new Error('Invalid order');
+      amountValue = (order.amount_minor / 100).toFixed(2);
+    } else if (isPaidPlanId(planId) && body.revision === undefined) {
+      amountValue = formatRubAmount(PLAN_PRICE_RUB[planId]);
+    } else {
+      return jsonResponse({ error: 'Unknown plan' }, 400, req);
     }
 
-    const amountRub = PLAN_PRICE_RUB[planId];
     const metadata: Record<string, string> = {
+      ...(order ? { order_id: order.order_id } : {}),
       org_id: organizationId,
       user_id: user.id,
       purpose: YOOKASSA_PURPOSE_PLAN,
+      billing_mode: 'manual',
       plan_id: planId,
     };
 
     trace.stage('create');
     const payment = await createYooKassaPayment({
-      amountValue: formatRubAmount(amountRub),
+      amountValue,
       returnUrl,
       description: `Тариф ${planId}`,
       metadata,
       onResponse: trace.providerResponse,
-      idempotenceKey: crypto.randomUUID(),
+      idempotenceKey: order?.order_id ?? crypto.randomUUID(),
     });
 
     await trace.link(payment.id, true);
@@ -107,7 +131,8 @@ async function handle(req: Request, trace: PaymentTrace) {
         payment_id: payment.id,
         confirmation_url: confirmationUrl,
         url: confirmationUrl,
-        amount_rub: amountRub,
+        amount_rub: Number(amountValue),
+        ...(order ? { revision: order.revision, order_id: order.order_id } : {}),
         kind,
         plan_id: planId,
       },

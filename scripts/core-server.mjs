@@ -98,16 +98,19 @@ export function upgrade(old, next) {
   assert.equal(before[0], after[0], 'Major version change requires review');
   if (diff === -1) assert.equal(old.manifest, next.manifest, 'Different manifest for same version');
   assert.ok(old.modules.every(name => next.modules.includes(name)), 'Module removal requires review');
-  const apply = [];
   for (const file of old.migrations) {
     const key = 'migrations/' + file;
     assert.ok(next.migrations.includes(file) && old.hashes[key] && old.hashes[key] === next.hashes[key], 'Changed migration ' + file);
   }
-  const last = parseInt(old.migrations.at(-1) ?? '-1', 10);
-  for (const file of next.migrations) {
-    if (old.migrations.includes(file)) continue;
-    assert.ok(parseInt(file,10) > last, 'Out-of-order migration ' + file);
-    apply.push(file);
+  const apply = next.migrations.filter(file => !old.migrations.includes(file));
+  const late = apply.filter(file => old.migrations.some(previous =>
+    BigInt(previous.split('_')[0]) >= BigInt(file.split('_')[0])));
+  if (late.length) {
+    // The installation is valid but a module introduces older SQL.
+    // Keep diagnostics available without returning an executable plan.
+    throw Object.assign(new Error('Out-of-order migration ' + late[0]), {
+      code: 'LATE_CORE_MIGRATION', late,
+    });
   }
   return apply;
 }
