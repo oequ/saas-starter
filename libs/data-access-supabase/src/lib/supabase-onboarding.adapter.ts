@@ -50,7 +50,10 @@ function mapLegalAcceptance(
 
 /** Supabase implementation of the auth-to-product onboarding boundary. */
 export class SupabaseOnboardingAdapter implements OnboardingPort {
-  constructor(private readonly supabase: SupabaseClientService) {}
+  constructor(
+    private readonly supabase: SupabaseClientService,
+    private readonly membershipChanged?: () => void,
+  ) {}
 
   async getCurrentLegalDocumentVersions(): Promise<
     PortResult<LegalDocumentVersions>
@@ -158,6 +161,7 @@ export class SupabaseOnboardingAdapter implements OnboardingPort {
     if (error) {
       return supabaseErrFromRpc(error);
     }
+    this.membershipChanged?.();
     const payload = data as ClaimedInvitationRpcResult;
     return portOk({
       id: payload.id,

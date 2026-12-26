@@ -1,4 +1,3 @@
-import { distinctUntilChanged, map } from 'rxjs';
 import type { OrgPort, OnboardingPort } from '@gorecore/ports';
 import type { ModuleContext } from './core';
 import { SupabaseOnboardingAdapter } from './lib/supabase-onboarding.adapter';
@@ -9,9 +8,10 @@ export function workspaces({ supabase, auth, lifetime }: ModuleContext): {
   onboarding: OnboardingPort;
 } {
   const org = new SupabaseOrgAdapter(supabase, auth);
-  lifetime.add(auth.session$.pipe(
-    map(session => session?.user.id ?? null),
-    distinctUntilChanged(),
-  ).subscribe(() => { void org.listOrganizations(); }));
-  return { org, onboarding: new SupabaseOnboardingAdapter(supabase) };
+  lifetime.add(auth.session$.subscribe(session => org.syncSession(session)));
+  lifetime.add(() => org.syncSession(null));
+  return {
+    org,
+    onboarding: new SupabaseOnboardingAdapter(supabase, () => org.invalidateRead()),
+  };
 }

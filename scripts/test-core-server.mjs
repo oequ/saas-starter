@@ -64,6 +64,18 @@ test('upgrade applies only new SQL and never removes modules implicitly', () => 
   assert.throws(() => plan({...base,migrations:[]},billing));
 });
 
+test('workspace SDK update from rc.9 to rc.10 preserves the entire server bundle', () => {
+  const release = rc => JSON.parse(readFileSync(
+    new URL(`../supabase/releases/0.2.0-rc.${rc}.json`, import.meta.url), 'utf8'));
+  const { definition: oldSpec, ...previous } = release(9);
+  const { definition: newSpec, ...next } = release(10);
+  assert.deepEqual(newSpec, { ...oldSpec, version: '0.2.0-rc.10' });
+  assert.notEqual(previous.manifest, next.manifest);
+  assert.deepEqual(plan(previous, next), []);
+  assert.deepEqual(next, { ...previous, version: '0.2.0-rc.10', manifest: next.manifest });
+  assert.throws(() => plan(next, previous), /Downgrade/);
+});
+
 test('reject drift, downgrade and out of order files', () => {
   const old = assemble(['workspaces']).lock;
   const next = structuredClone(old);

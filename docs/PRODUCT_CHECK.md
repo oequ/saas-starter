@@ -16,7 +16,7 @@ npm run --silent core:check -- --json --local-db --root ../example
   "format": 1,
   "id": "example",
   "core": {
-    "version": "0.2.0-rc.9",
+    "version": "0.2.0-rc.10",
     "modules": ["billing"],
     "client": "apps/web"
   },
