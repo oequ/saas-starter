@@ -8,7 +8,6 @@ import { SupabaseClientService } from './supabase-client.service';
 import {
   mapSession,
   mapUser,
-  orgClaimFromJwt,
 } from './supabase-session.mapper';
 import { supabaseErr, supabaseErrFromAuth, supabaseEmailOtpError } from './supabase-port-error';
 
@@ -158,13 +157,10 @@ export class SupabaseAuthAdapter implements AuthPort {
       this.sessionSubject.next(null);
       return;
     }
-    const override =
-      this.orgOverride !== undefined ? this.orgOverride : undefined;
-    const mapped = mapSession(
-      session,
-      override !== undefined ? override : orgClaimFromJwt(session.user),
-    );
-    this.sessionSubject.next(mapped);
+    if (this.sessionSubject.value?.user.id !== session.user.id) {
+      this.orgOverride = undefined;
+    }
+    this.sessionSubject.next(mapSession(session, this.orgOverride));
   }
 
   async getClaims(): Promise<PortResult<AuthClaims | null>> {
@@ -680,16 +676,8 @@ export class SupabaseAuthAdapter implements AuthPort {
     if (error) {
       return supabaseErrFromAuth(error);
     }
-    if (!data.session) {
-      this.sessionSubject.next(null);
-      return portOk(null);
-    }
-    const session = mapSession(
-      data.session,
-      this.orgOverride !== undefined ? this.orgOverride : undefined,
-    );
-    this.sessionSubject.next(session);
-    return portOk(session);
+    this.applySupabaseSession(data.session);
+    return portOk(this.sessionSubject.value);
   }
 
   async updateProfile(input: {

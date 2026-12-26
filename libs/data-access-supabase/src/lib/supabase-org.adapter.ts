@@ -1,4 +1,5 @@
 import { isValidOrganizationSlug, type CreateOrganizationInput, type InviteMemberInput, type UpdateMemberRoleInput, type Organization, type OrganizationId, type OrganizationMember, type OrgPort, type OrgRole, portOk, type PortResult, type UpdateOrganizationInput } from '@gorecore/ports';
+import type { AuthSession, OrgContextClaim } from '@gorecore/ports';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
 import { SupabaseAuthAdapter } from './supabase-auth.adapter';
@@ -126,11 +127,37 @@ export class SupabaseOrgAdapter implements OrgPort {
   readonly activeOrganization$: Observable<Organization | null> =
     this.activeOrganizationSubject.asObservable();
 
+  private userId: string | null = null;
+  private claim: OrgContextClaim | null = null;
+  private revision = 0;
+  private pending?: Promise<PortResult<readonly Organization[]>>;
+
   constructor(
     private readonly supabase: SupabaseClientService,
     private readonly authAdapter: SupabaseAuthAdapter,
-  ) {
-    void this.reloadFromDatabase();
+  ) {}
+
+  syncSession(session: AuthSession | null): void {
+    const id = session?.user.id ?? null;
+    const claim = session?.claims.org ?? null;
+    const changedUser = this.userId !== id;
+    if (!changedUser && claim?.organizationId === this.claim?.organizationId &&
+        claim?.role === this.claim?.role) return;
+
+    this.invalidateRead();
+    this.userId = id;
+    this.claim = claim;
+    if (changedUser) {
+      this.organizationsSubject.next([]);
+      this.activeOrganizationSubject.next(null);
+      if (id) void this.listOrganizations();
+    }
+  }
+
+  // Superseded reads must neither publish their result nor clear a newer request.
+  invalidateRead(): void {
+    this.revision++;
+    this.pending = undefined;
   }
 
   private async currentUserId(): Promise<string | null> {
@@ -138,64 +165,60 @@ export class SupabaseOrgAdapter implements OrgPort {
     return user.ok && user.data ? user.data.id : null;
   }
 
-  private async reloadFromDatabase(): Promise<void> {
+  listOrganizations(): Promise<PortResult<readonly Organization[]>> {
+    if (!this.userId) return Promise.resolve(portOk([]));
+    if (this.pending) return this.pending;
+
+    const revision = this.revision;
+    this.pending = this.readOrganizations(this.userId, revision)
+      .catch(() => supabaseErr<readonly Organization[]>('UNAVAILABLE', 'supabaseQueryFailed'))
+      .finally(() => {
+        if (revision === this.revision) this.pending = undefined;
+      });
+    return this.pending;
+  }
+
+  private async readOrganizations(
+    userId: string,
+    revision: number,
+  ): Promise<PortResult<readonly Organization[]>> {
+    const stale = () => revision !== this.revision;
+    const superseded = () => supabaseErr<readonly Organization[]>('UNAVAILABLE', 'workspaceChanged');
     const client = this.supabase.getClient();
-    if (!client) {
-      return;
-    }
-    const userId = await this.currentUserId();
-    if (!userId) {
-      this.organizationsSubject.next([]);
-      this.activeOrganizationSubject.next(null);
-      return;
-    }
+    if (!client) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+
+    const user = await this.authAdapter.getVerifiedUser();
+    if (stale()) return superseded();
+    if (!user.ok) return user;
+    if (user.data?.id !== userId) return superseded();
 
     const { data, error } = await client
       .from('organizations')
       .select(ORG_SELECT_COLUMNS)
       .order('created_at', { ascending: true });
+    if (stale()) return superseded();
+    if (error) return supabaseErrFromPostgrest(error);
 
-    if (error) {
-      return;
-    }
+    const organizations = (data ?? []).map(row => mapOrganization(row as DbOrganization));
+    const slug = readActiveOrgSlug();
+    const active = organizations.find(org => org.slug === slug) ?? organizations[0] ?? null;
+    const role = active ? await this.loadMemberRole(active.id, userId) : null;
+    if (stale()) return superseded();
 
-    const organizations = (data ?? []).map((row) =>
-      mapOrganization(row as DbOrganization),
-    );
     this.organizationsSubject.next(organizations);
-
-    const storedSlug = readActiveOrgSlug();
-    const active =
-      organizations.find((org) => org.slug === storedSlug) ??
-      organizations[0] ??
-      null;
+    if (stale()) return superseded();
     this.activeOrganizationSubject.next(active);
-    await this.applyActiveOrganization(active, false, userId);
+    if (stale()) return superseded();
+    writeActiveOrgSlug(active?.slug ?? null);
+    this.authAdapter.setSessionClaims(active && role ? { organizationId: active.id, role } : null);
+    return portOk(organizations);
   }
 
-  private async applyActiveOrganization(
-    active: Organization | null,
-    persistMetadata: boolean,
-    userId?: string | null,
-  ): Promise<void> {
+  private async persistSelection(active: Organization | null): Promise<void> {
+    this.invalidateRead();
+    this.activeOrganizationSubject.next(active);
     writeActiveOrgSlug(active?.slug ?? null);
-    if (persistMetadata) {
-      const persisted = await this.authAdapter.persistActiveOrgSlug(
-        active?.slug ?? null,
-      );
-      if (!persisted.ok) {
-        return;
-      }
-    } else {
-      const uid = userId ?? (await this.currentUserId());
-      const role =
-        active && uid ? await this.loadMemberRole(active.id, uid) : null;
-      this.authAdapter.setSessionClaims(
-        active && role
-          ? { organizationId: active.id, role }
-          : null,
-      );
-    }
+    await this.authAdapter.persistActiveOrgSlug(active?.slug ?? null);
   }
 
   private async loadMemberRole(
@@ -217,11 +240,6 @@ export class SupabaseOrgAdapter implements OrgPort {
       return null;
     }
     return parseOrgRole((data as { role: string }).role);
-  }
-
-  async listOrganizations(): Promise<PortResult<readonly Organization[]>> {
-    await this.reloadFromDatabase();
-    return portOk(this.organizationsSubject.value);
   }
 
   async getBySlug(slug: string): Promise<PortResult<Organization>> {
@@ -290,6 +308,7 @@ export class SupabaseOrgAdapter implements OrgPort {
       return supabaseErrFromRpc(error);
     }
 
+    this.invalidateRead();
     const payload = data as InviteRpcResult;
     const member: OrganizationMember = {
       organizationId: payload.organization_id,
@@ -338,6 +357,7 @@ export class SupabaseOrgAdapter implements OrgPort {
     if (error) {
       return supabaseErrFromPostgrest(error);
     }
+    this.invalidateRead();
     return portOk(undefined);
   }
 
@@ -409,6 +429,7 @@ export class SupabaseOrgAdapter implements OrgPort {
       return supabaseErrFromPostgrest(error);
     }
 
+    this.invalidateRead();
     const user = await this.authAdapter.getVerifiedUser();
     const currentUserId = user.ok && user.data ? user.data.id : null;
     const currentEmail = user.ok && user.data ? user.data.email : null;
@@ -464,6 +485,7 @@ export class SupabaseOrgAdapter implements OrgPort {
       return supabaseErrFromPostgrest(error);
     }
 
+    this.invalidateRead();
     const organization = mapOrganization(data as DbOrganization);
     const next = this.organizationsSubject.value.map((org) =>
       org.id === organizationId ? organization : org,
@@ -503,6 +525,7 @@ export class SupabaseOrgAdapter implements OrgPort {
       return supabaseErrFromRpc(error);
     }
 
+    this.invalidateRead();
     const organization = mapOrganization(data as DbOrganization);
     this.organizationsSubject.next([
       ...this.organizationsSubject.value,
@@ -534,13 +557,13 @@ export class SupabaseOrgAdapter implements OrgPort {
       return supabaseErrFromPostgrest(error);
     }
 
+    this.invalidateRead();
     const next = this.organizationsSubject.value.filter(
       (org) => org.id !== organizationId,
     );
     this.organizationsSubject.next(next);
     if (this.activeOrganizationSubject.value?.id === organizationId) {
-      this.activeOrganizationSubject.next(next[0] ?? null);
-      await this.applyActiveOrganization(next[0] ?? null, true);
+      await this.persistSelection(next[0] ?? null);
     }
 
     return portOk(undefined);
@@ -551,14 +574,12 @@ export class SupabaseOrgAdapter implements OrgPort {
     if (!result.ok) {
       return result;
     }
-    this.activeOrganizationSubject.next(result.data);
-    await this.applyActiveOrganization(result.data, true);
+    await this.persistSelection(result.data);
     return portOk(result.data);
   }
 
   async selectPersonal(): Promise<PortResult<void>> {
-    this.activeOrganizationSubject.next(null);
-    await this.applyActiveOrganization(null, true);
+    await this.persistSelection(null);
     return portOk(undefined);
   }
 }
