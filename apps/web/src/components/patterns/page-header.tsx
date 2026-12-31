@@ -16,10 +16,12 @@ export function PageHeader({
   title,
   description,
   actions,
+  compact = false,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  compact?: boolean;
 }) {
   const heading = (
     <div className={cn(description && 'flex min-w-0 flex-col gap-2')}>
@@ -35,7 +37,7 @@ export function PageHeader({
   }
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className={cn('flex gap-2', compact ? 'items-start justify-between' : 'flex-col sm:flex-row sm:items-start sm:justify-between')}>
       {heading}
       <div className="flex shrink-0 items-center gap-2">{actions}</div>
     </div>

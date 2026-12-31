@@ -212,13 +212,16 @@ export function addDaysIso(days: number): string {
   return date.toISOString();
 }
 
+const nextTeamPeriod = addDaysIso(28);
+
 export const MOCK_BILLING_SUMMARIES: Readonly<Record<string, BillingSummary>> = {
   [PARCEL_ID]: {
     organizationId: PARCEL_ID,
     planId: 'team',
     planName: 'Team',
     status: 'active',
-    currentPeriodEnd: addDaysIso(28),
+    currentPeriodEnd: nextTeamPeriod,
+    renewal: { state: 'scheduled', dueAt: nextTeamPeriod, amountMinor: 399_200, regularMinor: 499_000, currency: 'RUB' },
     cancelAtPeriodEnd: false,
     seatsUsed: 4,
     seatsLimit: 50,
@@ -230,7 +233,8 @@ export const MOCK_BILLING_SUMMARIES: Readonly<Record<string, BillingSummary>> = 
     planId: 'pro',
     planName: 'Pro',
     status: 'trialing',
-    currentPeriodEnd: addDaysIso(14),
+    currentPeriodEnd: null,
+    renewal: { state: 'off' },
     cancelAtPeriodEnd: false,
     seatsUsed: 2,
     seatsLimit: 10,

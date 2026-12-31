@@ -23,6 +23,8 @@ export interface AuthClaims {
 export interface AuthSession {
   readonly user: AuthUser;
   readonly claims: AuthClaims;
+  /** Present while a second step is required. An empty list means no supported factor. */
+  readonly pendingFactors?: readonly AuthFactor[];
 }
 
 export interface EmailPasswordCredentials {
@@ -88,5 +90,27 @@ export interface AuthSessionDevice {
   readonly browser: string;
   readonly location: string;
   readonly lastActiveAt: string;
+  readonly createdAt?: string;
   readonly current: boolean;
 }
+
+export interface AuthFactor {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface AccountLogin {
+  readonly at: string;
+  readonly method: 'email' | 'phone' | 'google' | 'github' | 'apple' | 'other';
+}
+
+export interface AccountActivity {
+  readonly sessions: readonly AuthSessionDevice[];
+  /** The session check ran on the server for this request. */
+  readonly enforced: boolean;
+}
+
+/** Transient setup data. Never persist or log it. */
+export type AuthenticatorSetup =
+  | { readonly id: string; readonly qrCode: string; readonly secret: string }
+  | { readonly id: string; readonly demoCode: string };

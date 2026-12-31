@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { AuthenticatorChallenge } from '../components/authenticator-code';
+import { passwordRecoveryDestination } from '../lib/password-recovery';
+import { LoadingScreen } from '../components/loading-screen';
+import { useAuthSession } from '../lib/use-port-streams';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
@@ -446,20 +450,86 @@ export function ConfirmEmailPage() {
 
 export function ResetPasswordPage() {
   const { auth } = usePorts();
+  const session = useAuthSession();
+  const [finished, setFinished] = useState(false);
+  if (finished && !session) return (
+    <AuthLayout title={copy.account.passwordSuccess}>
+      <Button asChild><Link to="/auth/login">{copy.account.signIn}</Link></Button>
+    </AuthLayout>
+  );
+  if (session === undefined) return <LoadingScreen />;
+  return <RecoveryForm key={session?.user.id ?? 'guest'} session={session} auth={auth} done={() => setFinished(true)} />;
+}
+
+// Keep input and selected factors scoped to the current identity across tabs.
+function RecoveryForm({ session, auth, done }: {
+  session: Exclude<ReturnType<typeof useAuthSession>, undefined>;
+  auth: ReturnType<typeof usePorts>['auth'];
+  done: () => void;
+}) {
+  const [pendingExit, setPendingExit] = useState<string>();
+  const [available, setAvailable] = useState<boolean>();
+  useEffect(() => {
+    let current = true;
+    void auth.isPasswordRecoveryActive().then(result => {
+      if (current) setAvailable(result.ok && result.data);
+    }).catch(() => { if (current) setAvailable(false); });
+    return () => { current = false; };
+  }, [auth, session]);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
-    const result = await auth.updatePassword(password);
-    setBusy(false);
-    if (!result.ok) {
-      setError(formatPortError(result.error));
+    setError(null);
+    try {
+      const result = await auth.updatePassword(password);
+      if (result.ok) {
+        setPassword('');
+        done();
+      } else if (result.error.reason === 'passwordChangedSignOutFailed') {
+        setPassword('');
+        setPendingExit(session?.user.id);
+      } else {
+        setError(formatPortError(result.error));
+      }
+    } catch {
+      setError(copy.account.accountUnavailable);
+    } finally {
+      setBusy(false);
     }
   }
 
+  async function finishExit() {
+    if (busy || !pendingExit || session?.user.id !== pendingExit) return;
+    setBusy(true);
+    try {
+      const result = await auth.signOut('global');
+      if (result.ok) done();
+      else setError(copy.account.localSignOutError);
+    } catch {
+      setError(copy.account.localSignOutError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (pendingExit && session?.user.id === pendingExit) return (
+    <AuthLayout title={copy.account.passwordChanged} lead={copy.account.passwordExitPending}>
+      <Button disabled={busy} onClick={() => void finishExit()}>{copy.account.passwordExitRetry}</Button>
+      {error && <p role="alert" className="text-destructive mt-3 text-sm">{error}</p>}
+    </AuthLayout>
+  );
+  if (available === undefined) return <LoadingScreen />;
+  if (!available) return (
+    <AuthLayout title={copy.auth.resetTitle} lead={copy.account.passwordExpired}>
+      <Button asChild><Link to={passwordRecoveryDestination(!!session)}>{copy.account.passwordNewLink}</Link></Button>
+    </AuthLayout>
+  );
+  if (session?.pendingFactors) return <AuthenticatorChallenge key={JSON.stringify(session.pendingFactors.map(f => f.id))} factors={session.pendingFactors} />;
   return (
     <AuthLayout title={copy.auth.resetTitle} lead={copy.auth.resetLead}>
       <Card variant="outline" className={AUTH_CARD_CLASS}>

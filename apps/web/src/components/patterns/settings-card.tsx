@@ -11,6 +11,7 @@ export function SettingsCard({
   children,
   footer,
   action,
+  stackActions = false,
   onSubmit,
 }: {
   title: string;
@@ -19,6 +20,7 @@ export function SettingsCard({
   children: ReactNode;
   footer: ReactNode;
   action?: ReactNode;
+  stackActions?: boolean;
   onSubmit?: FormEventHandler<HTMLFormElement>;
 }) {
   const body = (
@@ -34,7 +36,8 @@ export function SettingsCard({
         {children}
       </CardContent>
       <CardFooter
-        className={cn(SETTINGS_CARD_FOOTER_CLASS, action && 'justify-between')}
+        className={cn(SETTINGS_CARD_FOOTER_CLASS, action && 'justify-between',
+          stackActions && 'flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-4')}
       >
         <div className="min-w-0 flex-1">{footer}</div>
         {action ? <div className="shrink-0">{action}</div> : null}

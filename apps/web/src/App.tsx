@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 
 import { DemoModeBanner } from './components/demo-mode-banner';
 import { ShellLayout } from './components/shell-layout';
@@ -23,12 +24,14 @@ import { GeneralSettingsPage } from './pages/SettingsPages';
 import { MembersPage } from './pages/MembersPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { UsagePage } from './pages/WorkspacePages';
-import {
-  AccountProfilePage,
-  AccountSecurityPage,
-  AccountSessionsPage,
-} from './pages/AccountPages';
+import { AccountProfilePage } from './pages/AccountPages';
+import { LoadingScreen } from './components/loading-screen';
 import { LegalDocumentPage } from './pages/LegalDocumentPage';
+
+const AccountSecurityPage = lazy(() => import('./pages/AccountSecurityPage'));
+const AccountSessionsPage = lazy(() => import('./pages/AccountSessionsPage'));
+const InboxPage = lazy(() => import('./pages/InboxPage'));
+const OperationsPage = lazy(() => import('./pages/OperationsPage'));
 
 export function App() {
   return (
@@ -74,6 +77,11 @@ export function App() {
               element={<ResetPasswordPage />}
             />
             <Route path="/auth/:docId" element={<LegalDocumentPage />} />
+            {import.meta.env.VITE_OPERATIONS_ENABLED === 'true' && import.meta.env.MODE !== 'demo' && (
+              <Route path="/operations" element={
+                <AuthGuard><Suspense fallback={null}><OperationsPage /></Suspense></AuthGuard>
+              } />
+            )}
 
             <Route
               element={
@@ -91,6 +99,13 @@ export function App() {
                   </WorkspaceGuard>
                 }
               />
+              {(import.meta.env.MODE === 'demo' || import.meta.env.VITE_INBOX_ENABLED === 'true') && (
+                <Route path="/workspace/inbox" element={
+                  <WorkspaceGuard>
+                    <Suspense fallback={<LoadingScreen />}><InboxPage /></Suspense>
+                  </WorkspaceGuard>
+                } />
+              )}
               <Route
                 path="/workspace/settings/general"
                 element={
@@ -129,11 +144,11 @@ export function App() {
               />
               <Route
                 path="/account/security"
-                element={<AccountSecurityPage />}
+                element={<Suspense fallback={<LoadingScreen />}><AccountSecurityPage /></Suspense>}
               />
               <Route
                 path="/account/sessions"
-                element={<AccountSessionsPage />}
+                element={<Suspense fallback={<LoadingScreen />}><AccountSessionsPage /></Suspense>}
               />
             </Route>
 

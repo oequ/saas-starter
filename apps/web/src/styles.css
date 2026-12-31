@@ -42,6 +42,10 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: var(--border);
   --sidebar-ring: oklch(0.708 0 0);
+  --status-pending: hsl(38.9 100% 42.9%);
+  --status-complete: oklch(0.65 0.15 158);
+  --status-blocked: var(--destructive);
+  --status-neutral: oklch(from var(--foreground) l c h / 42%);
   --toast-success: oklch(0.52 0.16 145);
   --toast-error: oklch(0.577 0.245 27.325);
 }
@@ -75,11 +79,19 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: var(--border);
   --sidebar-ring: oklch(0.556 0 0);
+  --status-complete: oklch(0.76 0.16 158);
+  --status-pending: oklch(0.8 0.14 75);
+  --status-blocked: var(--destructive);
+  --status-neutral: oklch(from var(--foreground) l c h / 42%);
   --toast-success: oklch(0.68 0.17 145);
   --toast-error: oklch(0.704 0.191 22.216);
 }
 
 @theme inline {
+  --color-status-neutral: var(--status-neutral);
+  --color-status-pending: var(--status-pending);
+  --color-status-complete: var(--status-complete);
+  --color-status-blocked: var(--status-blocked);
   --font-sans: var(--font-sans-stack);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -96,6 +108,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  /* Keep destructive text legible over both the default and hovered tint. */
+  --color-destructive-foreground: color-mix(in srgb, var(--destructive) 75%, var(--foreground));
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

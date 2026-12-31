@@ -88,6 +88,10 @@ function checkSettings(config, spec, functions) {
   if (hook && ((actual?.enabled ?? false) !== hook.enabled || (hook.enabled && actual.uri !== hook.uri))) {
     different.push('auth.hook.custom_access_token');
   }
+  const totp = spec.auth?.mfa?.totp;
+  if (totp && ['enroll_enabled', 'verify_enabled'].some(key => config.auth?.mfa?.totp?.[key] !== totp[key])) {
+    different.push('auth.mfa.totp');
+  }
   return different;
 }
 

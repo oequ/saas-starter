@@ -36,7 +36,23 @@ export function select(names) {
   }
   assert.ok(names.length, 'Select at least one module');
   ordered(names).forEach(add);
+  // A saved lock lists the entire dependency closure. Traverse that same set
+  // on the first installation so reassembly preserves section order and hashes.
+  const closure = ordered(selected);
+  selected.clear();
+  closure.forEach(add);
   return [...selected];
+}
+
+function sharedImports(path, text) {
+  const paths = [];
+  for (const {fileName} of ts.preProcessFile(text, true, true).importedFiles) {
+    if (/^npm:.*@\d+\.\d+\.\d+$/.test(fileName)) continue;
+    const dep = posix.join(posix.dirname(path), fileName);
+    assert.match(dep, /^functions\/_shared\/[\w-]+\.ts$/, path + ': ' + fileName);
+    paths.push(dep);
+  }
+  return paths;
 }
 
 export function assemble(names) {
@@ -47,13 +63,7 @@ export function assemble(names) {
     const text = read(path);
     files.set(path, text);
     if (!path.endsWith('.ts')) return;
-    const refs = ts.preProcessFile(text, true, true).importedFiles;
-    for (const {fileName} of refs) {
-      if (/^npm:.*@\d+\.\d+\.\d+$/.test(fileName)) continue;
-      const dep = posix.join(posix.dirname(path), fileName);
-      assert.match(dep, /^functions\/_shared\/[\w-]+\.ts$/, path + ': ' + fileName);
-      include(dep);
-    }
+    for (const dep of sharedImports(path, text)) include(dep);
   }
   const migrations = [], functions = [];
   for (const name of selected) {
@@ -79,6 +89,9 @@ export function assemble(names) {
     sections.push(section('auth.email.template.magic_link'), section('auth.email.template.confirmation'));
     sections.push(selected.includes('workspaces') ? section('auth.hook.custom_access_token')
       : '[auth.hook.custom_access_token]\nenabled = false\n');
+  }
+  if (selected.includes('account-security')) {
+    sections.push('[auth.mfa.totp]\nenroll_enabled = true\nverify_enabled = true\n');
   }
   files.set('core.config.toml', sections.join('\n'));
   const hashes = Object.fromEntries(ordered(files.keys()).map(path => [path, digest(files.get(path))]));
@@ -130,6 +143,30 @@ export function plan(old, next) {
   return upgrade(old,next);
 }
 
+// Compare recorded files only. No output directory, database or product code is needed.
+export function preview(old, names) {
+  const { files, lock } = assemble(names ?? old.modules);
+  const apply = plan(old, lock);
+  const added = [], changed = [], removed = [];
+  for (const [file, hash] of Object.entries(lock.hashes)) {
+    if (!Object.hasOwn(old.hashes, file)) added.push(file);
+    else if (old.hashes[file] !== hash) changed.push(file);
+  }
+  for (const file of Object.keys(old.hashes)) {
+    if (!Object.hasOwn(lock.hashes, file)) removed.push(file);
+  }
+  const touched = new Set([...added, ...changed]);
+  function affected(file, seen) {
+    if (touched.has(file)) return true;
+    if (seen.has(file)) return false;
+    seen.add(file);
+    return sharedImports(file, files.get(file)).some(dep => affected(dep, seen));
+  }
+  const functions = lock.functions.filter(fn => affected('functions/' + fn + '/index.ts', new Set()));
+  return { from: old.version, to: lock.version, modules: lock.modules, apply,
+    added, changed, removed, functions, configuration: touched.has('core.config.toml') };
+}
+
 function release() {
   const {lock} = assemble(Object.keys(modules));
   return {...lock, definition: spec};
@@ -163,15 +200,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   verify();
   if (args[0] === '--lock') console.log('Locked', version);
-  else {
+  else if (args[0] === '--preview') {
+    assert.ok(args[1], 'Usage: --preview core.lock.json [modules]');
+    const old = JSON.parse(readFileSync(args[1], 'utf8'));
+    console.log(json(preview(old, args.length > 2 ? args.slice(2) : undefined)));
+  } else {
     if (args.includes('--from')) assert.ok(args[0] === '--from' && args[1], 'Usage: --from core.lock.json [modules]');
     const from = args[0] === '--from' ? args.splice(0,2)[1] : null;
-    const {files, lock} = assemble(args.length ? args : Object.keys(modules));
-    let apply = lock.migrations;
-    if (from) {
-      const old = JSON.parse(readFileSync(from, 'utf8'));
-      apply = plan(old,lock);
-    }
+    const old = from ? JSON.parse(readFileSync(from, 'utf8')) : null;
+    const names = args.length ? args : from ? old.modules : Object.keys(modules);
+    const {files, lock} = assemble(names);
+    const apply = from ? plan(old, lock) : lock.migrations;
     const target = join(root, 'dist/server');
     mkdirSync(target, {recursive:true});
     const out = mkdtempSync(join(target,version + '-'));

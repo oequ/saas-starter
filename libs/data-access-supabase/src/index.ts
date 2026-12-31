@@ -17,4 +17,5 @@ export { WebBillingAdapter } from './lib/web-billing.adapter';
 export { createCore, type Core, type CoreConfig } from './core';
 export { workspaces } from './workspaces';
 export { billing } from './billing';
+export { operations } from './operations';
 export { activation, apiKeys, communications } from './tools';

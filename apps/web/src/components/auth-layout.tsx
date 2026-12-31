@@ -4,8 +4,8 @@ import { Link } from 'react-router-dom';
 import { copy } from '../copy';
 
 const AUTH_PAGE_SHELL_CLASS =
-  'bg-muted/30 flex h-full min-h-0 flex-col items-center justify-center overflow-y-auto px-4 py-12';
-const AUTH_PAGE_CONTENT_CLASS = 'flex w-full max-w-sm flex-col';
+  'bg-muted/30 flex h-full min-h-0 flex-col items-center overflow-y-auto px-4 py-12';
+const AUTH_PAGE_CONTENT_CLASS = 'my-auto flex w-full max-w-sm shrink-0 flex-col';
 const AUTH_PAGE_HEADING_CLASS =
   'mb-8 text-center text-xl font-semibold tracking-tight';
 

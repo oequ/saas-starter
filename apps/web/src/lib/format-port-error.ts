@@ -3,6 +3,13 @@ import type { PortError } from '@gorecore/ports';
 import { copy } from '../copy';
 
 const REASON_COPY: Record<string, string> = {
+  accountSecurityUnavailable: copy.account.accountUnavailable,
+  accountSecurityNotInstalled: copy.account.accountNotInstalled,
+  secondFactorRequired: copy.account.accountVerify,
+  authenticatorCodeInvalid: copy.account.setupInvalid,
+  authenticatorNameTaken: copy.account.setupNameTaken,
+  authenticatorNameInvalid: copy.account.setupNameInvalid,
+  sessionRevokeFailed: copy.account.sessionsFailed,
   emailOtpInvalid: copy.auth.emailOtpInvalid,
   emailOtpFailed: copy.auth.emailOtpFailed,
   emailOtpUnavailable: copy.auth.emailOtpUnavailable,
@@ -10,6 +17,7 @@ const REASON_COPY: Record<string, string> = {
   invalidCredentials: 'Неверный email или пароль.',
   termsRequired:
     'Примите условия оферты и согласитесь на обработку персональных данных.',
+  passwordRecoveryInactive: 'Запросите новую ссылку для смены пароля.',
   passwordTooShort: 'Пароль должен содержать не менее 8 символов.',
   emailExists: 'Аккаунт с этим email уже существует.',
   orgNotFound: 'Рабочее пространство не найдено.',
@@ -44,6 +52,12 @@ const REASON_COPY: Record<string, string> = {
   authFailed: 'Не удалось войти. Попробуйте ещё раз.',
   forbidden: 'Недостаточно прав для этого действия.',
   billingDowngradeOnly: 'Переход на бесплатный тариф выполняется отдельно.',
+  billingUnconfirmed: copy.billing.unconfirmed,
+  billingRefreshFailed: copy.billing.refreshFailed,
+  billingPending: copy.billing.pending,
+  billingCanceled: copy.billing.canceled,
+  billingReferenceMissing: copy.billing.referenceMissing,
+  billingReviewRequired: copy.billing.reviewRequired,
   checkoutMissingUrl: 'Не удалось получить ссылку на оплату.',
   billingCancelNotSupported:
     'Отмена тарифа через ЮKassa пока не поддерживается.',

@@ -37,6 +37,8 @@ export class WebBillingAdapter implements BillingPort {
   private readonly summaries = new BehaviorSubject<BillingSummary | null>(null);
   readonly summary$: Observable<BillingSummary | null> = this.summaries.asObservable();
   private request = 0;
+  // Object identity also distinguishes leaving and re-entering the same workspace.
+  private summaryScope?: { id: OrganizationId };
 
   constructor(
     private readonly simulator: (BillingPort & {
@@ -81,6 +83,7 @@ export class WebBillingAdapter implements BillingPort {
   }
 
   clearSummary(): void {
+    this.summaryScope = undefined;
     this.request++;
     this.summaries.next(null);
   }
@@ -89,7 +92,10 @@ export class WebBillingAdapter implements BillingPort {
     organizationId: OrganizationId,
     abortSignal?: AbortSignal,
   ): Promise<PortResult<BillingSummary>> {
-    if (this.summaries.value?.organizationId !== organizationId) this.clearSummary();
+    if (this.summaryScope?.id !== organizationId) {
+      this.clearSummary();
+      this.summaryScope = { id: organizationId };
+    }
     const sequence = ++this.request;
     const snapshot = await this.fetchSnapshot(organizationId);
     if (!snapshot.ok) {
@@ -419,27 +425,40 @@ export class WebBillingAdapter implements BillingPort {
       paymentId = '';
     }
 
-    if (paymentId) {
-      const state = await this.pollYooKassaPayment(organizationId, paymentId);
-      try {
-        sessionStorage.removeItem(YOOKASSA_PAYMENT_STORAGE_KEY);
-      } catch {
-        // ignore
-      }
-      if (state === 'needs_review') return supabaseErr('VALIDATION', 'billingReviewRequired');
-    }
+    if (!paymentId) return supabaseErr('NOT_FOUND', 'billingReferenceMissing');
 
-    return this.getSummary(organizationId);
+    const scope = this.summaryScope ??= { id: organizationId };
+    const isCurrent = () => this.summaryScope === scope && scope.id === organizationId
+      && sessionStorage.getItem(YOOKASSA_PAYMENT_STORAGE_KEY) === paymentId;
+    let fulfilled = false;
+    try {
+      const state = await this.pollYooKassaPayment(organizationId, paymentId);
+      if (!isCurrent()) return supabaseErr('CONFLICT', 'billingUnconfirmed');
+      if (state === 'pending') return supabaseErr('UNAVAILABLE', 'billingPending');
+      if (state === 'unknown') return supabaseErr('UNAVAILABLE', 'billingUnconfirmed');
+      if (state === 'canceled' || state === 'needs_review') {
+        sessionStorage.removeItem(YOOKASSA_PAYMENT_STORAGE_KEY);
+        return supabaseErr('VALIDATION', state === 'canceled' ? 'billingCanceled' : 'billingReviewRequired');
+      }
+
+      // Keep the receipt until both confirmation and the workspace refresh succeed.
+      fulfilled = true;
+      const result = await this.getSummary(organizationId);
+      if (!isCurrent()) return supabaseErr('CONFLICT', 'billingUnconfirmed');
+      if (!result.ok) return supabaseErr('UNAVAILABLE', 'billingRefreshFailed');
+      sessionStorage.removeItem(YOOKASSA_PAYMENT_STORAGE_KEY);
+      return result;
+    } catch {
+      return supabaseErr('UNAVAILABLE', fulfilled ? 'billingRefreshFailed' : 'billingUnconfirmed');
+    }
   }
 
   private async pollYooKassaPayment(
     organizationId: OrganizationId,
     paymentId: string,
-  ): Promise<'fulfilled' | 'canceled' | 'pending' | 'needs_review'> {
+  ): Promise<'fulfilled' | 'canceled' | 'pending' | 'needs_review' | 'unknown'> {
     const client = this.supabase.getClient();
-    if (!client) {
-      return 'pending';
-    }
+    if (!client) return 'unknown';
 
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const { data, error } = await client.functions.invoke(
@@ -451,13 +470,18 @@ export class WebBillingAdapter implements BillingPort {
           },
         },
       );
-      if (!error) {
-        const outcome = (data as { outcome?: string } | null)?.outcome;
-        if (outcome === 'fulfilled' || outcome === 'canceled' || outcome === 'needs_review') {
-          return outcome;
-        }
+      if (error || data?.payment_id !== paymentId) return 'unknown';
+      if (data.outcome === 'needs_review') return 'needs_review';
+      if (data.outcome === 'fulfilled') {
+        return data.status === 'succeeded' && data.paid === true && data.fulfilled === true
+          ? 'fulfilled' : 'unknown';
       }
-      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+      if (data.outcome === 'canceled') {
+        return data.status === 'canceled' && data.paid === false && data.fulfilled === false
+          ? 'canceled' : 'unknown';
+      }
+      if (data.outcome !== 'pending') return 'unknown';
+      if (attempt < 7) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     }
 
     return 'pending';

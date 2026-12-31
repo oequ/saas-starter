@@ -1,6 +1,6 @@
-import type { AppPorts } from '@gorecore/ports';
+import type { AppPorts as Foundation, OperationsPort } from '@gorecore/ports';
 import {
-  createCore, workspaces, billing, activation, apiKeys, communications,
+  createCore, workspaces, billing, activation, apiKeys, communications, operations,
   WebBillingAdapter, type Core, type SupabaseConfig,
 } from '@gorecore/data-access-supabase';
 import { MockBillingAdapter } from '@gorecore/adapters-mock';
@@ -18,6 +18,7 @@ function compose(core: Core, config: SupabaseConfig): AppPorts {
     ...core.use(communications),
     apiKeys: core.use(apiKeys),
     activation: core.use(activation),
+    operations: import.meta.env.VITE_OPERATIONS_ENABLED === 'true' ? core.use(operations) : undefined,
   };
 }
 
@@ -25,7 +26,7 @@ export function createWebPorts(config: SupabaseConfig): AppPorts {
   return compose(createCore(config), config);
 }
 
-export type { AppPorts } from '@gorecore/ports';
+export type AppPorts = Foundation & { operations?: OperationsPort };
 let cachedCore: Core | null = null;
 export { resolvePortsMode } from './ports-mode';
 export type { PortsMode } from './ports-mode';

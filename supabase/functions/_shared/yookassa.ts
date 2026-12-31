@@ -4,6 +4,7 @@
  * Docs: https://yookassa.ru/developers/api
  */
 
+import { rubMinor } from './billing-rpc.ts';
 import {
   formatRubAmount,
   isPaidPlanId,
@@ -211,12 +212,23 @@ function smokeStubPayment(paymentId: string): YooKassaPayment | null {
   throw new Error(`smoke stub: unknown payment id ${paymentId}`);
 }
 
+// Validate the lookup itself before attributing a status or a trace to this payment.
+export function checkPaymentResponse(paymentId: string, data: YooKassaPayment): void {
+  if (!paymentId || data?.id !== paymentId || typeof data.paid !== 'boolean' ||
+      !['pending', 'waiting_for_capture', 'succeeded', 'canceled'].includes(data.status) ||
+      (data.status === 'succeeded' && !data.paid)) {
+    throw new Error('Unexpected payment response');
+  }
+  rubMinor(data.amount);
+}
+
 export async function getYooKassaPayment(
   paymentId: string,
   onResponse?: (status: number) => void,
 ): Promise<YooKassaPayment> {
   const stub = smokeStubPayment(paymentId);
   if (stub) {
+    checkPaymentResponse(paymentId, stub);
     return stub;
   }
 
@@ -239,5 +251,6 @@ export async function getYooKassaPayment(
       body.description || `YooKassa get payment failed (${res.status})`,
     );
   }
+  checkPaymentResponse(paymentId, body);
   return body;
 }

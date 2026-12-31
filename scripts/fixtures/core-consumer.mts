@@ -1,6 +1,9 @@
 import { createCore, type CoreConfig } from '@gorecore/core';
 import { workspaces } from '@gorecore/core/workspaces';
 import { billing } from '@gorecore/core/billing';
+import { operations } from '@gorecore/core/operations';
+import type { OperationsPort } from '@gorecore/core/ports';
+export const consolePort = (config: CoreConfig): OperationsPort => createCore(config).use(operations);
 import { apiKeys, activation, communications } from '@gorecore/core/tools';
 import type { AppPorts } from '@gorecore/core/ports';
 
@@ -17,3 +20,7 @@ export function compose(config: CoreConfig): AppPorts {
     ...core.use(communications),
   };
 }
+
+import { createWorker, type Worker } from '@gorecore/core/worker';
+
+export const worker: Worker = createWorker({ runBilling: async limit => limit });

@@ -1,4 +1,4 @@
-import type { AuthClaims, AuthSession, OrgContextClaim, OrgRole } from '@gorecore/ports';
+import type { AuthFactor, AuthClaims, AuthSession, OrgContextClaim, OrgRole } from '@gorecore/ports';
 import type { Session, User } from '@supabase/supabase-js';
 
 const ACTIVE_ORG_SLUG_KEY = 'gorecore-active-org-slug';
@@ -58,6 +58,35 @@ function isOrgRole(value: string): value is OrgRole {
   return value === 'owner' || value === 'admin' || value === 'member';
 }
 
+export function totpFactors(user: User): AuthFactor[] {
+  return (user.factors ?? [])
+    .filter(f => f.status === 'verified' && f.factor_type === 'totp')
+    .map(f => ({ id: f.id, name: f.friendly_name ?? '' }));
+}
+
+// Synchronous routing hint for onAuthStateChange (SDK calls there can deadlock).
+// Only the server can authorize access. A malformed hint must not skip the prompt.
+function needsChallenge(session: Session): boolean {
+  if (!session.user.factors?.some(f => f.status === 'verified')) return false;
+  return sessionHints(session)?.aal !== 'aal2';
+}
+
+function sessionHints(session: Session): { session_id?: unknown; aal?: unknown } | null {
+  try {
+    const body = session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(body));
+  } catch {
+    return null;
+  }
+}
+
+// A refresh or a second factor may rotate the token without replacing the session.
+export function sessionIdentity(session: Session | null): string | null {
+  if (!session) return null;
+  const id = sessionHints(session)?.session_id;
+  return typeof id === 'string' && id ? JSON.stringify([session.user.id, id]) : null;
+}
+
 export function mapSession(
   session: Session,
   orgOverride?: OrgContextClaim | null,
@@ -70,5 +99,7 @@ export function mapSession(
     email: user.email,
     org,
   };
-  return { user, claims };
+  return needsChallenge(session)
+    ? { user, claims, pendingFactors: totpFactors(session.user) }
+    : { user, claims };
 }

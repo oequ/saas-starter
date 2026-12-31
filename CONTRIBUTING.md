@@ -10,13 +10,13 @@
 - [SECURITY.md](SECURITY.md) — как сообщать об уязвимостях;
 - этот файл — как человек вносит изменения.
 
-Коммиты и документация пишутся на русском языке, в повелительном наклонении:
+Заголовок коммита пишите по-английски в повелительном наклонении. Примеры
 
 ```text
-fix: исправить проверку подписки
-feat: добавить страницу участников
-chore: обновить зависимости
-docs: уточнить quick start
+fix(billing): handle checkout retries
+feat(workspaces): add a member list
+chore: update dependencies
+docs: clarify the quick start
 ```
 
 ## Ветки
@@ -41,7 +41,8 @@ chore/...
 Не коммитьте:
 
 - `.env`
-- `.env.local`
+- приватные варианты `.env.*` (в `.env.example` оставляйте только примеры)
+- дампы БД, браузерные журналы и локальные отчёты
 - `supabase/.env`
 - реальные API-ключи и платёжные credentials
 - `docs/internal/`

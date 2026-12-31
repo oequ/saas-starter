@@ -1,4 +1,5 @@
 export * from './lib/auth.port';
+export * from './lib/operations.port';
 export * from './lib/help-panel.port';
 export * from './lib/support.port';
 export * from './lib/activation.port';

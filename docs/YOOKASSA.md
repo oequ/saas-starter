@@ -10,7 +10,9 @@ UI вызывает `BillingPort.createCheckoutSession`. Для `VITE_BILLING_PR
 4. ЮKassa API v3: `POST /payments`, redirect confirmation.
 5. Webhook `yookassa-webhook`: читает только `object.id`, затем **GET payment**. Телу уведомления не доверяем.
 6. `recordBillingEvent` + `apply_billing_subscription` (`provider: yookassa`).
-7. На localhost webhook часто не приходит: UI с `?yookassa=return` поллит `billing-yookassa-payment-status`.
+7. При возврате с `?yookassa=return` клиент проверяет сохранённый в этой вкладке идентификатор через `billing-yookassa-payment-status`. Список счетов загружается после проверки.
+
+Успех показывается только для соответствующего платежа со статусом `succeeded`, признаками `paid` и `fulfilled` и результатом `fulfilled`. Отмена и ручная сверка завершают проверку отдельными сообщениями. При обрыве связи или затянувшемся ожидании обновление страницы повторяет проверку без создания платежа. Одна ссылка возврата без идентификатора не подтверждает оплату.
 
 Credit packs и произвольный top-up **не входят** в v0.1.
 

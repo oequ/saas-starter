@@ -33,29 +33,34 @@ export const MOCK_ORGANIZATIONS: readonly Organization[] = [
   },
 ];
 
+const demoNow = Date.now();
+export function demoTime(hoursAgo: number): string {
+  return new Date(demoNow - hoursAgo * 3600000).toISOString();
+}
+
 export const MOCK_SESSION_DEVICES: readonly AuthSessionDevice[] = [
   {
     id: 'sess-current',
-    deviceLabel: 'This device',
-    browser: 'Chrome on Windows',
-    location: 'Berlin, Germany',
-    lastActiveAt: '2026-05-17T09:00:00.000Z',
+    deviceLabel: 'Windows',
+    browser: 'Chrome',
+    location: 'Берлин',
+    lastActiveAt: demoTime(0),
     current: true,
   },
   {
     id: 'sess-mobile',
     deviceLabel: 'iPhone 15',
-    browser: 'Safari on iOS',
-    location: 'Berlin, Germany',
-    lastActiveAt: '2026-05-16T18:30:00.000Z',
+    browser: 'Safari',
+    location: 'Берлин',
+    lastActiveAt: demoTime(5),
     current: false,
   },
   {
     id: 'sess-laptop',
     deviceLabel: 'MacBook Pro',
-    browser: 'Firefox on macOS',
-    location: 'Hamburg, Germany',
-    lastActiveAt: '2026-05-10T11:15:00.000Z',
+    browser: 'Firefox',
+    location: 'Гамбург',
+    lastActiveAt: demoTime(53),
     current: false,
   },
 ];
