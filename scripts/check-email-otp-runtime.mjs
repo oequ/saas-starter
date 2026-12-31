@@ -153,7 +153,7 @@ try {
   for (const id of organizations) await admin.from('organizations').delete().eq('id', id);
   for (const id of users) await admin.auth.admin.deleteUser(id);
   await server.close();
-  await mkdir('docs/internal/EMAIL-OTP-01', { recursive: true });
-  await writeFile('docs/internal/EMAIL-OTP-01/runtime-result.json', JSON.stringify({ at: new Date().toISOString(), fixture: 'gorecore-email-otp-test', fixtureExpirySeconds: 10, fixtureCooldownSeconds: 2, failed, results }, null, 2));
+  await mkdir('.local/email-otp', { recursive: true });
+  await writeFile('.local/email-otp/runtime-result.json', JSON.stringify({ at: new Date().toISOString(), fixture: 'gorecore-email-otp-test', fixtureExpirySeconds: 10, fixtureCooldownSeconds: 2, failed, results }, null, 2));
 }
 process.exitCode = failed ? 1 : 0;

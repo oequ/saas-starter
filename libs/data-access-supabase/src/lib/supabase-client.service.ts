@@ -24,6 +24,19 @@ export class SupabaseClientService {
     return isSupabaseConfigured(this.config);
   }
 
+  /** A password check must not replace the browser's verified MFA session. */
+  passwordVerifier(): SupabaseClient['auth'] | null {
+    if (!isSupabaseConfigured(this.config)) return null;
+    return createClient(this.config.url, this.config.anonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: crypto.randomUUID(),
+      },
+    }).auth;
+  }
+
   /** Browser-only client when URL + anon/publishable key are configured. */
   getClient(): SupabaseClient | null {
     if (!isBrowserPlatform(this.platformId)) {

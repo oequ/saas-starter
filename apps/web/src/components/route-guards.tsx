@@ -1,8 +1,9 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 import { useAuthSession, useOrganizations } from '../lib/use-port-streams';
 import { safeReturnUrl } from '../lib/safe-return-url';
+import { AuthenticatorChallenge } from './authenticator-code';
 import { LoadingScreen } from './loading-screen';
 
 export function GuestGuard({ children }: { children: ReactNode }) {
@@ -35,7 +36,10 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       />
     );
   }
-  return children;
+  if (session.pendingFactors) {
+    return <AuthenticatorChallenge key={session.user.id} factors={session.pendingFactors} />;
+  }
+  return <Fragment key={session.user.id}>{children}</Fragment>;
 }
 
 export function WorkspaceGuard({ children }: { children: ReactNode }) {

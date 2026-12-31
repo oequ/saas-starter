@@ -1,4 +1,4 @@
-import { type EmailListQuery, type EmailsPort, emailPeriodCutoffIso, type OutboundEmail, type OrganizationId, portOk, type PortResult, resolveCurrentPlanId, type SimulateOutboundEmailRecord, type SimulateOutboundEmailsInput, type SimulateOutboundEmailsResult } from '@gorecore/ports';
+import { type InboxPort, type InboxItem, type EmailListQuery, type EmailsPort, emailPeriodCutoffIso, type OutboundEmail, type OrganizationId, portOk, type PortResult, resolveCurrentPlanId, type SimulateOutboundEmailRecord, type SimulateOutboundEmailsInput, type SimulateOutboundEmailsResult } from '@gorecore/ports';
 
 import { MockApiKeysAdapter } from './mock-api-keys.adapter';
 import { MockAuthAdapter } from './mock-auth.adapter';
@@ -85,6 +85,43 @@ function matchesQuery(email: OutboundEmail, query?: EmailListQuery): boolean {
 }
 
 export class MockEmailsAdapter implements EmailsPort {
+  private readonly feeds = new Map<string, { items: InboxItem[]; email: boolean }>();
+
+  private async feed(org: string) {
+    const actor = await this.authAdapter.getVerifiedUser();
+    const key = org + ':' + (actor.ok ? actor.data?.id : 'guest');
+    let feed = this.feeds.get(key);
+    if (!feed) {
+      const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
+      feed = { email: true, items: [
+        { id: 'renewal', kind: 'renewal_failed', createdAt: ago(1), read: false, actionRequired: true },
+        { id: 'payment', kind: 'payment_confirmed', createdAt: ago(720), read: false, actionRequired: false },
+        { id: 'previous', kind: 'payment_confirmed', createdAt: ago(1440), read: true, actionRequired: false },
+      ] };
+      this.feeds.set(key, feed);
+    }
+    return feed;
+  }
+
+  readonly inbox: InboxPort = {
+    list: async (org, filter) => {
+      const feed = (await this.feed(org));
+      return portOk({
+        items: feed.items.filter(n => filter === 'all' || (filter === 'unread' ? !n.read : n.actionRequired)),
+        actions: feed.items.filter(n => n.actionRequired).length, emailEnabled: feed.email, more: false,
+      });
+    },
+    mark: async (org, id, read) => {
+      const feed = (await this.feed(org));
+      feed.items = feed.items.map(n => !id || n.id === id ? { ...n, read } : n);
+      return portOk(undefined);
+    },
+    email: async (org, enabled) => {
+      (await this.feed(org)).email = enabled;
+      return portOk(undefined);
+    },
+  };
+
   private readonly store = new Map<string, OutboundEmail[]>(
     Object.entries(MOCK_OUTBOUND_EMAILS_BY_ORG).map(([orgId, emails]) => [
       orgId,

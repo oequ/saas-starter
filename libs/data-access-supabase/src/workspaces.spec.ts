@@ -49,6 +49,20 @@ function fixture() {
 }
 
 describe('workspace reads', () => {
+  it('waits for the second factor and clears the workspace if a challenge returns', async () => {
+    const { org, session$, verify } = fixture();
+    const pending = { ...session('one'), pendingFactors: [{ id: 'a', name: 'Phone' }] };
+    session$.next(pending);
+    expect(verify).not.toHaveBeenCalled();
+    session$.next(session('one'));
+    await org.listOrganizations();
+    expect(verify).toHaveBeenCalledOnce();
+    expect(await firstValueFrom(org.organizations$)).not.toHaveLength(0);
+    session$.next(pending);
+    expect(await firstValueFrom(org.organizations$)).toEqual([]);
+    expect(await firstValueFrom(org.activeOrganization$)).toBeNull();
+  });
+
   it('shares the initial load and overlapping calls but reads again after settlement', async () => {
     const { org, session$, verify, list, role } = fixture();
     expect(verify).not.toHaveBeenCalled();

@@ -77,7 +77,7 @@ export interface BillingPort {
     seats: number,
   ): Promise<PortResult<CheckoutSession>>;
 
-  /** After hosted/embedded checkout completes (mock: simulated; v1.0: polls backend). */
+  /** Confirm the current checkout. A return URL or existing plan alone cannot confirm payment. */
   confirmCheckout(
     organizationId: OrganizationId,
   ): Promise<PortResult<BillingSummary>>;

@@ -6,7 +6,7 @@ import {
   isPaidPlanId,
   YOOKASSA_PURPOSE_PLAN,
 } from './plan-pricing.ts';
-import { getYooKassaPayment, type YooKassaPayment } from './yookassa.ts';
+import { checkPaymentResponse, getYooKassaPayment, type YooKassaPayment } from './yookassa.ts';
 
 export interface YooKassaFulfillResult {
   readonly paymentId: string;
@@ -33,6 +33,7 @@ export async function fulfillYooKassaPaymentIfSucceeded(
 ): Promise<YooKassaFulfillResult> {
   const payment =
     options?.paymentHint ?? (await getYooKassaPayment(paymentId, options?.trace?.providerResponse));
+  if (options?.paymentHint) checkPaymentResponse(paymentId, payment);
   const trace = options?.trace;
   await trace?.link(payment.id, true);
   trace?.stage('verify');
@@ -65,7 +66,6 @@ export async function fulfillYooKassaPaymentIfSucceeded(
   }
 
   const planId = payment.metadata?.plan_id?.trim() ?? '';
-  if (payment.id !== paymentId) throw new Error('Payment reference mismatch');
   const orderId = payment.metadata?.order_id;
   trace?.stage('subscription');
   let receipt;

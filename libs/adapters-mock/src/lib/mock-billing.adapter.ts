@@ -319,6 +319,7 @@ export class MockBillingAdapter implements BillingPort {
     this.persistSummary({
       ...current,
       cancelAtPeriodEnd: true,
+      renewal: { state: 'off' },
       status: current.status === 'trialing' ? 'canceled' : current.status,
     });
     return portOk(undefined);
@@ -348,6 +349,7 @@ export class MockBillingAdapter implements BillingPort {
     const summary = this.persistSummary({
       ...current,
       seatsLimit: nextLimit,
+      renewal: current.renewal?.state === 'off' ? current.renewal : { state: 'review' },
     });
     return portOk(summary);
   }
@@ -358,7 +360,8 @@ export class MockBillingAdapter implements BillingPort {
       planId: 'pro',
       planName: 'Pro',
       status: 'trialing',
-      currentPeriodEnd: addDaysIso(14),
+      currentPeriodEnd: null,
+      renewal: { state: 'off' },
       cancelAtPeriodEnd: false,
       seatsUsed: 1,
       seatsLimit: 10,
@@ -462,6 +465,7 @@ export class MockBillingAdapter implements BillingPort {
       planId,
       planName: plan?.name ?? planId,
       status: leavesTrial ? 'active' : current.status,
+      renewal: { state: 'off' },
       cancelAtPeriodEnd: false,
       trialEnd: leavesTrial || isDowngrade ? null : current.trialEnd,
       seatsLimit: seatLimitForPlanId(targetTier, MOCK_BILLING_PLANS),

@@ -8,7 +8,7 @@ export function workspaces({ supabase, auth, lifetime }: ModuleContext): {
   onboarding: OnboardingPort;
 } {
   const org = new SupabaseOrgAdapter(supabase, auth);
-  lifetime.add(auth.session$.subscribe(session => org.syncSession(session)));
+  lifetime.add(auth.session$.subscribe(session => org.syncSession(session?.pendingFactors ? null : session)));
   lifetime.add(() => org.syncSession(null));
   return {
     org,

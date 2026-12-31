@@ -142,6 +142,19 @@ test('a shared baseline is not a collision even when the lock is missing', t => 
   assert.deepEqual(check().migrations.changed, ['0000_core.sql']);
 });
 
+test('account security checks both TOTP operations in the target config', t => {
+  const { write, settings, profile, pass, check } = fixture(t, 'account-security', []);
+  profile.core.modules = ['account-security'];
+  pass();
+  assert.equal(check().status, 'current');
+  for (const key of ['enroll_enabled', 'verify_enabled']) {
+    write('supabase/config.toml', config + settings.replace(key + ' = true', key + ' = false'));
+    const report = check();
+    assert.deepEqual(report.core.settingsDrift, ['auth.mfa.totp']);
+    assert.equal(report.status, 'blocked');
+  }
+});
+
 test('client metadata, locked files and effective function settings are independent', t => {
   const { write, settings, check } = fixture(t);
   write('package-lock.json', { packages: {} });

@@ -3,10 +3,12 @@ import type { Session } from '@supabase/supabase-js';
 import type { EmailOtpRequest, EmailOtpVerification } from '@gorecore/ports';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
+import { SupabaseAccountSecurity } from './supabase-account-security';
 import { type SupabaseConfig } from './supabase-config';
 import { SupabaseClientService } from './supabase-client.service';
 import {
   mapSession,
+  sessionIdentity,
   mapUser,
 } from './supabase-session.mapper';
 import { supabaseErr, supabaseErrFromAuth, supabaseEmailOtpError } from './supabase-port-error';
@@ -29,9 +31,11 @@ function pendingEmailChangeErrorCode(reason: string): PortErrorCode {
 
 /** Plain AuthPort adapter. */
 export class SupabaseAuthAdapter implements AuthPort {
+  readonly accountSecurity: SupabaseAccountSecurity;
   private orgOverride: OrgContextClaim | null | undefined;
   private unsubscribeAuth?: () => void;
-  private passwordRecoveryActive = false;
+  private readonly initialized: Promise<void> = Promise.resolve();
+  private recoverySession: string | null = null;
 
   private readonly sessionSubject = new BehaviorSubject<AuthSession | null>(
     null,
@@ -44,38 +48,90 @@ export class SupabaseAuthAdapter implements AuthPort {
     private readonly supabase: SupabaseClientService,
     private readonly config: SupabaseConfig | null,
   ) {
+    this.accountSecurity = new SupabaseAccountSecurity(supabase);
     const client = this.supabase.getClient();
     if (!client) {
       return;
     }
 
-    void client.auth
-      .getSession()
-      .then(async ({ data }) => {
-        if (data.session) {
-          const { data: userData, error: userError } =
-            await client.auth.getUser();
-          if (userError || !userData.user) {
-            await client.auth.signOut();
-            this.orgOverride = undefined;
-            this.sessionSubject.next(null);
-            return;
+    // The SDK announces a restored SIGNED_IN before getSession resolves.
+    // Buffer this notification until getUser validates the persisted identity.
+    let initializing = true;
+    let announced: Session | undefined;
+    let checking: Session | undefined;
+    let retryIdentity: string | null = null;
+    let generation = 0;
+    const identity = (value: Session) => sessionIdentity(value) ?? value.access_token;
+    // A visibility event can replay a cached login after a transient getUser
+    // failure. Wait outside the SDK callback and discard superseded results.
+    const recheck = async (value: Session, revision: number) => {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      if (revision !== generation) return;
+      try {
+        const { data, error } = await client.auth.getUser(value.access_token);
+        if (revision !== generation || error || data.user?.id !== value.user.id) return;
+        retryIdentity = null;
+        this.applySupabaseSession({ ...value, user: data.user });
+      } catch {
+        // Keep the session unpublished until a later verification succeeds.
+      }
+    };
+    this.initialized = client.auth.getSession().then(async ({ data }) => {
+      if (!initializing) return;
+      checking = announced ?? data.session ?? undefined;
+      if (checking) {
+        const { data: userData, error } = await client.auth.getUser(checking.access_token);
+        if (!initializing) return;
+        if (error || !userData.user || userData.user.id !== checking.user.id) {
+          retryIdentity = identity(checking);
+          if (error?.status === 401 || error?.status === 403) {
+            await client.auth.signOut({ scope: 'local' });
+            if (!initializing) return;
           }
+          this.applySupabaseSession(null);
+        } else {
+          this.applySupabaseSession({ ...checking, user: userData.user });
         }
-        this.applySupabaseSession(data.session);
-      })
-      .catch((err) => {
-        console.error('Failed to load initial session:', err);
-        this.sessionSubject.next(null);
-      });
+      } else {
+        this.applySupabaseSession(null);
+      }
+      initializing = false;
+    }).catch(() => {
+      if (initializing) {
+        const failed = checking ?? announced;
+        retryIdentity = failed ? identity(failed) : null;
+        this.applySupabaseSession(null);
+      }
+      initializing = false;
+    }).then(() => new Promise<void>(resolve => {
+      // The SDK schedules its URL callback after saving the recovered session.
+      setTimeout(resolve, 0);
+    }));
 
     const listener = client.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        this.passwordRecoveryActive = true;
+      if (event === 'INITIAL_SESSION') return;
+      if (initializing && event === 'SIGNED_IN' && session) {
+        if (!checking) {
+          announced = session;
+          return;
+        }
+        if (checking.access_token === session.access_token) return;
       }
+      initializing = false;
+      generation++;
+      if (event === 'PASSWORD_RECOVERY') this.recoverySession = sessionIdentity(session);
+      if (session && event === 'SIGNED_IN' && identity(session) === retryIdentity) {
+        void recheck(session, generation);
+        return;
+      }
+      retryIdentity = null;
       this.applySupabaseSession(session);
     });
-    this.unsubscribeAuth = () => listener.data.subscription.unsubscribe();
+    this.unsubscribeAuth = () => {
+      generation++;
+      initializing = false;
+      listener.data.subscription.unsubscribe();
+    };
   }
 
   dispose(): void {
@@ -118,7 +174,7 @@ export class SupabaseAuthAdapter implements AuthPort {
     }
     this.orgOverride = org;
     this.sessionSubject.next({
-      user: current.user,
+      ...current,
       claims: { ...current.claims, org },
     });
   }
@@ -152,6 +208,9 @@ export class SupabaseAuthAdapter implements AuthPort {
   }
 
   private applySupabaseSession(session: Session | null): void {
+    if (this.recoverySession && this.recoverySession !== sessionIdentity(session)) {
+      this.recoverySession = null;
+    }
     if (!session?.user) {
       this.orgOverride = undefined;
       this.sessionSubject.next(null);
@@ -496,17 +555,19 @@ export class SupabaseAuthAdapter implements AuthPort {
     return this.establishSessionFromSupabase(data.session);
   }
 
-  async signOut(): Promise<PortResult<void>> {
+  async signOut(scope: 'local' | 'global' = 'global'): Promise<PortResult<void>> {
     const client = this.supabase.getClient();
     if (!client) {
       return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
     }
-    const { error } = await client.auth.signOut();
-    if (error) {
-      return supabaseErrFromAuth(error);
+    try {
+      const { error } = await client.auth.signOut({ scope });
+      if (error) return supabaseErrFromAuth(error);
+    } catch {
+      return supabaseErr('UNAVAILABLE', 'signOutFailed');
     }
     this.orgOverride = undefined;
-    this.passwordRecoveryActive = false;
+    this.recoverySession = null;
     this.sessionSubject.next(null);
     return portOk(undefined);
   }
@@ -546,19 +607,26 @@ export class SupabaseAuthAdapter implements AuthPort {
       return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
     }
 
+    if (!this.recoverySession || !this.sessionSubject.value) {
+      return supabaseErr('UNAUTHENTICATED', 'passwordRecoveryInactive');
+    }
+    if (this.sessionSubject.value.pendingFactors) {
+      return supabaseErr('FORBIDDEN', 'secondFactorRequired');
+    }
+    const actor = this.sessionSubject.value.user.id;
     const { error } = await client.auth.updateUser({ password: newPassword });
     if (error) {
       return supabaseErrFromAuth(error);
     }
 
-    this.passwordRecoveryActive = false;
-    const { error: signOutError } = await client.auth.signOut();
-    if (signOutError) {
-      return supabaseErrFromAuth(signOutError);
+    this.recoverySession = null;
+    // The password has changed. A subsequent logout failure must never prompt
+    // the browser to submit the password a second time.
+    if (this.sessionSubject.value?.user.id !== actor) {
+      return supabaseErr('UNAVAILABLE', 'passwordChangedSignOutFailed');
     }
-    this.orgOverride = undefined;
-    this.sessionSubject.next(null);
-    return portOk(undefined);
+    const signedOut = await this.signOut('global');
+    return signedOut.ok ? signedOut : supabaseErr('UNAVAILABLE', 'passwordChangedSignOutFailed');
   }
 
   async changePassword(input: {
@@ -588,55 +656,31 @@ export class SupabaseAuthAdapter implements AuthPort {
       return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
     }
 
-    const orgBefore =
-      this.orgOverride !== undefined
-        ? this.orgOverride
-        : (this.sessionSubject.value?.claims.org ?? null);
+    const actor = userResult.data.id;
+    const active = this.sessionSubject.value;
+    if (active?.user.id !== actor) return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
+    if (active.pendingFactors) return supabaseErr('FORBIDDEN', 'secondFactorRequired');
+    if (!currentPassword) return supabaseErr('VALIDATION', 'invalidCredentials');
 
-    const reauth = await this.signInWithPassword({
-      email: userResult.data.email,
-      password: currentPassword,
-    });
-    if (reauth.ok === false) {
-      return { ok: false, error: reauth.error };
-    }
-
-    if (orgBefore) {
-      this.orgOverride = orgBefore;
-      const current = this.sessionSubject.value;
-      if (current) {
-        this.sessionSubject.next({
-          user: current.user,
-          claims: { ...current.claims, org: orgBefore },
-        });
+    // Servers without mandatory current_password checks may silently ignore it.
+    // Verify in disposable memory and close that session before changing anything.
+    const verifier = this.supabase.passwordVerifier();
+    if (!verifier) return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
+    try {
+      const check = await verifier.signInWithPassword({ email: userResult.data.email, password: currentPassword });
+      if (check.error) return supabaseErrFromAuth(check.error);
+      if (!check.data.session) return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
+      const closed = await verifier.signOut({ scope: 'local' });
+      if (closed.error) return supabaseErr('UNAVAILABLE', 'signOutFailed');
+      if (check.data.session.user.id !== actor || this.sessionSubject.value?.user.id !== actor) {
+        return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
       }
+      if (this.sessionSubject.value?.pendingFactors) return supabaseErr('FORBIDDEN', 'secondFactorRequired');
+      const { error } = await client.auth.updateUser({ password: newPassword, current_password: currentPassword });
+      return error ? supabaseErrFromAuth(error) : portOk(undefined);
+    } catch {
+      return supabaseErr('UNAVAILABLE', 'accountSecurityUnavailable');
     }
-
-    const { error } = await client.auth.updateUser({
-      password: newPassword,
-    });
-    if (error) {
-      return supabaseErrFromAuth(error);
-    }
-
-    const { data: sessionData, error: sessionError } =
-      await client.auth.getSession();
-    if (sessionError) {
-      return supabaseErrFromAuth(sessionError);
-    }
-    this.applySupabaseSession(sessionData.session);
-    if (orgBefore) {
-      this.orgOverride = orgBefore;
-      const current = this.sessionSubject.value;
-      if (current) {
-        this.sessionSubject.next({
-          user: current.user,
-          claims: { ...current.claims, org: orgBefore },
-        });
-      }
-    }
-
-    return portOk(undefined);
   }
 
   async isPasswordRecoveryActive(): Promise<PortResult<boolean>> {
@@ -645,26 +689,10 @@ export class SupabaseAuthAdapter implements AuthPort {
       return supabaseErr('UNAVAILABLE', 'supabaseNotConfigured');
     }
 
-    if (this.passwordRecoveryActive) {
-      return portOk(true);
-    }
-
-    if (typeof globalThis.location !== 'undefined') {
-      const hash = globalThis.location.hash;
-      if (hash.includes('type=recovery')) {
-        const { data, error } = await client.auth.getSession();
-        if (error) {
-          return supabaseErrFromAuth(error);
-        }
-        if (data.session) {
-          this.passwordRecoveryActive = true;
-          this.applySupabaseSession(data.session);
-          return portOk(true);
-        }
-      }
-    }
-
-    return portOk(false);
+    // Only the SDK's recovery event can start this flow. A URL fragment
+    // alone says nothing about the identity or validity of the session.
+    await this.initialized;
+    return portOk(!!this.recoverySession && !!this.sessionSubject.value);
   }
 
   async refreshSession(): Promise<PortResult<AuthSession | null>> {
@@ -700,7 +728,7 @@ export class SupabaseAuthAdapter implements AuthPort {
     const user = mapUser(data.user);
     const current = this.sessionSubject.value;
     if (current) {
-      this.sessionSubject.next({ user, claims: current.claims });
+      this.sessionSubject.next({ ...current, user });
     }
     return portOk(user);
   }
@@ -708,20 +736,9 @@ export class SupabaseAuthAdapter implements AuthPort {
   async listActiveSessions(): Promise<
     PortResult<readonly AuthSessionDevice[]>
   > {
-    const current = this.sessionSubject.value;
-    if (!current) {
-      return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
-    }
-    return portOk([
-      {
-        id: 'current',
-        deviceLabel: 'This browser',
-        browser: 'Web',
-        location: 'Local',
-        lastActiveAt: new Date().toISOString(),
-        current: true,
-      },
-    ]);
+    if (!this.sessionSubject.value) return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
+    const result = await this.accountSecurity.activity();
+    return result.ok ? portOk(result.data.sessions) : result;
   }
 
   async revokeSession(_sessionId: string): Promise<PortResult<void>> {
@@ -729,6 +746,17 @@ export class SupabaseAuthAdapter implements AuthPort {
   }
 
   async revokeAllOtherSessions(): Promise<PortResult<void>> {
-    return supabaseErr('UNAVAILABLE', 'sessionRevokeNotSupported');
+    const client = this.supabase.getClient();
+    if (!client || !this.sessionSubject.value) return supabaseErr('UNAUTHENTICATED', 'notSignedIn');
+    const actor = this.sessionSubject.value.user.id;
+    const { error } = await client.auth.signOut({ scope: 'others' });
+    if (error) return supabaseErr('UNAVAILABLE', 'sessionRevokeFailed');
+    // The SDK treats some missing sessions as a successful logout. Confirm using
+    // the same user's server snapshot before reporting success.
+    const result = await this.listActiveSessions();
+    if (!result.ok) return result;
+    return this.sessionSubject.value?.user.id === actor && result.data.length === 1 && result.data[0].current
+      ? portOk(undefined)
+      : supabaseErr('CONFLICT', 'sessionRevokeFailed');
   }
 }

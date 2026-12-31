@@ -1,9 +1,13 @@
 {
-  "version": "0.2.0-rc.10",
+  "version": "0.2.0-rc.20",
   "modules": {
     "auth": {
       "functions": { "auth-change-pending-email": false },
       "templates": ["email-code.html", "confirmation.html"]
+    },
+    "account-security": {
+      "requires": ["auth"],
+      "migrations": ["20261229190000_account_security.sql"]
     },
     "workspaces": {
       "requires": ["auth"],
@@ -18,6 +22,22 @@
         "billing-yookassa-payment-status": true,
         "yookassa-webhook": false
       }
+    },
+    "operations": {
+      "requires": ["billing"],
+      "migrations": ["20261228120000_operations.sql", "20261231071000_operations_access.sql"]
+    },
+    "notifications": {
+      "requires": ["billing"],
+      "migrations": ["20261230190500_notifications.sql"]
+    },
+    "work-queue": {
+      "requires": ["notifications"],
+      "migrations": ["20261230192000_work_queue.sql"]
+    },
+    "operation-traces": {
+      "requires": ["operations","work-queue"],
+      "migrations": ["20261230193000_operation_traces.sql", "20261230203500_trace_expired_work.sql", "20261231071100_trace_reviews.sql"]
     },
     "tools": { "requires": ["workspaces"] },
     "public-api": {

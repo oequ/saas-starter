@@ -1,5 +1,6 @@
 // Deno test without network permissions. Real Edge handlers + Supabase SDK, simulated HTTP.
 import assert from 'node:assert/strict';
+import renewal from './renewal-payment.json' with {type:'json'};
 
 Deno.test('checkout, verified fulfillment, retry, polling and isolated failure traces', async () => {
   const handlers: Array<(req: Request) => Promise<Response>> = [];
@@ -19,6 +20,7 @@ Deno.test('checkout, verified fulfillment, retry, polling and isolated failure t
   let versioned = false, settled = 0;
   const reviews = new Set<string>();
   let amount = '2490.00';
+  let providerOverrides: Record<string, unknown> = {};
   const reply = (data: unknown, status = 200) =>
     Response.json(data, {status, headers: {'sb-request-id': requestId}});
   const error = () => reply({message:'private-failure', description:'private-error'}, 503);
@@ -56,7 +58,9 @@ Deno.test('checkout, verified fulfillment, retry, polling and isolated failure t
           return reply({id, metadata, confirmation:{confirmation_url:'https://private.invalid'}});
         case '/v3/payments/' + id:
           if (fail === 'verify') return error();
-          return reply({id, metadata, paid:status === 'succeeded', status, amount:{value:amount,currency:'RUB'}});
+          assert.equal(req.method,'GET');
+          if (id === renewal.id) return reply(renewal);
+          return reply({id, metadata, paid:status === 'succeeded', status, amount:{value:amount,currency:'RUB'}, ...providerOverrides});
         case '/v3/refunds/refund-a':
         case '/v3/refunds/refund-b':
           assert.equal(req.method,'GET');
@@ -65,7 +69,7 @@ Deno.test('checkout, verified fulfillment, retry, polling and isolated failure t
         case '/rest/v1/rpc/record_billing_review': {
           if (fail === 'review') return error();
           const a = await req.json();
-          assert.equal(a.p_org,org);
+          assert.equal(a.p_org,id===renewal.id ? renewal.metadata.org_id : org);
           assert.equal(a.p_payment,id);
           assert.equal(a.p_currency,'RUB');
           assert.equal(a.p_kind, a.p_reference===id ? 'automatic':'refund');
@@ -128,6 +132,20 @@ Deno.test('checkout, verified fulfillment, retry, polling and isolated failure t
     assert.equal(created.last.operationId,key);
     status = 'pending';
     assert.equal((await call(2,poll)).data.outcome,'pending');
+    providerOverrides = {id:'private-wrong'};
+    assert.equal((await call(2,poll,500)).last.verified,false);
+    providerOverrides = {status:'waiting_for_capture', paid:true};
+    assert.equal((await call(2,poll)).data.outcome,'pending');
+    for (providerOverrides of [
+      {status:'unexpected'}, {status:'succeeded',paid:'false'}, {status:'succeeded',paid:false},
+      {status:'succeeded',paid:true,amount:{value:'2490',currency:'RUB'}},
+    ]) {
+      assert.equal((await call(1,webhook,500)).last.verified,false);
+      assert.equal((await call(2,poll,500)).last.verified,false);
+    }
+    providerOverrides = {};
+    assert.equal(applies,0);
+    assert.equal(invoices,0);
     status = 'canceled';
     assert.equal((await call(2,poll)).data.outcome,'canceled');
     assert.equal((await call(2,{...poll,organization_id:'other'},403)).last.stage,'ownership');
@@ -205,10 +223,18 @@ Deno.test('checkout, verified fulfillment, retry, polling and isolated failure t
     assert.equal((await call(1,refund)).data.idempotent,false);
     assert.equal((await call(1,refund)).data.idempotent,true);
     assert.equal((await call(1,{event:'refund.succeeded',object:{id:'refund-b'}})).data.needs_review,true);
-    metadata.billing_mode='automatic';
-    id='private-auto';
-    assert.equal((await call(1,{event:'payment.succeeded',object:{id}})).data.needs_review,true);
-    assert.equal((await call(2,{...poll,payment_id:id})).data.outcome,'needs_review');
+    // The same verified GET exercises the isolated SQL rehearsal. Here the
+    // shipping handlers must only create a review, even on duplicate delivery.
+    id=renewal.id;
+    const auto = {event:'payment.succeeded',object:{id,metadata:{billing_mode:'manual'}}};
+    fail='verify';
+    assert.equal((await call(1,auto,500)).last.verified,false);
+    fail='';
+    assert.equal((await call(1,auto)).data.needs_review,true);
+    assert.equal((await call(1,auto)).data.idempotent,true);
+    const checked=await call(2,{organization_id:renewal.metadata.org_id,payment_id:id});
+    assert.equal(checked.data.outcome,'needs_review');
+    assert.equal(checked.data.fulfilled,false);
     assert.equal(reviews.size,3);
     assert.equal(invoices,saved+1);
     metadata.billing_mode='manual';

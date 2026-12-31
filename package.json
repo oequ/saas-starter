@@ -27,9 +27,13 @@
     "core:check": "node scripts/product-check.mjs",
     "core:lock": "node scripts/core-server.mjs --lock",
     "test:billing:trace": "deno test --no-lock --node-modules-dir=none scripts/payment-trace.test.ts",
-    "test:core:server": "node --test scripts/test-core-server.mjs",
+    "test:core:server": "node --test scripts/test-core-server.mjs scripts/test-operations.mjs scripts/test-background-worker.mjs",
     "test:core:product": "node --test scripts/test-product-check.mjs",
     "test:core:db": "node scripts/test-core-db.mjs",
+    "test:restore:runtime": "node scripts/test-restore-runtime.mjs",
+    "test:upgrade:runtime": "node scripts/test-upgrade-runtime.mjs",
+    "test:notice:runtime": "node scripts/test-notice-runtime.mjs",
+    "test:account:runtime": "node scripts/test-account-runtime.mjs",
     "core:pack": "node scripts/pack-core.mjs",
     "core:gate": "npm run doctor && npm run check:ports-pure && npm run check:capability-isolation && npm run check:brand && npm run check:repo && npm run test:unit && npm run test:auth:email-otp && npm run test:core:server && npm run test:core:product && npm run core:pack && npm run build:product-check && npm run build:demo",
     "test:unit": "vitest run --config vitest.config.ts",
@@ -72,7 +76,7 @@
     "tailwindcss": "^4.3.0"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "20.19.9",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
@@ -81,7 +85,7 @@
     "supabase": "2.108.0",
     "tw-animate-css": "^1.4.0",
     "typescript": "~5.9.2",
-    "vite": "^8.0.0",
-    "vitest": "^4.1.11"
+    "vite": "^8.4.6",
+    "vitest": "^4.1.12"
   }
 }

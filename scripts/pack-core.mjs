@@ -21,6 +21,7 @@ const entries = {
   './ports': 'ports/src/contracts',
   './workspaces': 'data-access-supabase/src/workspaces',
   './billing': 'data-access-supabase/src/billing',
+  './operations': 'data-access-supabase/src/operations',
   './tools': 'data-access-supabase/src/tools',
 };
 const deps = ['rxjs', '@supabase/supabase-js'];
@@ -69,6 +70,13 @@ const pkg = {
   dependencies: Object.fromEntries(deps.map(name => [name, manifest.dependencies[name]])),
 };
 pkg.exports['./server.json'] = './server.json';
+// The worker is an explicit Node import, never a browser capability.
+pkg.exports['./worker'] = { node: {
+  types: './background-worker.d.mts', import: './background-worker.mjs',
+} };
+for (const file of ['background-worker.mjs', 'background-worker.d.mts', 'notice-delivery.mjs']) {
+  writeFileSync(join(out,file), readFileSync(join('scripts',file),'utf8').replace(/\r\n/g,'\n'));
+}
 writeFileSync(join(out,'server.json'), JSON.stringify(server,null,2));
 // Preserve the published archive's line endings regardless of Git checkout settings.
 writeFileSync(join(out,'check-server.mjs'),readFileSync('scripts/check-core-install.mjs','utf8').replace(/\r\n/g,'\n'));
@@ -99,10 +107,17 @@ const chunks = [bundle].flat().flatMap(result => result.output).filter(item => i
 assert.ok(chunks.length);
 for (const chunk of chunks) {
   for (const id of Object.keys(chunk.modules)) {
-    assert.doesNotMatch(id, /adapters-mock|web-billing|supabase-org|supabase-api-keys|web-metrics|billing-plans|workflow-engine/);
+    assert.doesNotMatch(id, /background-worker|notice-delivery|adapters-mock|web-billing|supabase-org|supabase-api-keys|web-metrics|billing-plans|workflow-engine/);
   }
   assert.doesNotMatch(chunk.code, /MockBillingAdapter|yookassa-checkout|DEMO_AUTH_PASSWORD/);
 }
+// A browser import of the worker must fail resolution, even if an app has Node shims.
+const webWorker = join(consumer, 'browser-worker.js');
+writeFileSync(webWorker, "export { createWorker } from '@gorecore/core/worker';");
+await assert.rejects(build({
+  configFile: false, root: consumer, logLevel: 'silent',
+  build: { write: false, lib: { entry: webWorker, formats: ['es'] } },
+}), /worker/i);
 const destination = resolve('dist/packages');
 mkdirSync(destination, {recursive:true});
 const tar = execFileSync(process.execPath,[process.env.npm_execpath,'pack','--ignore-scripts','--silent',

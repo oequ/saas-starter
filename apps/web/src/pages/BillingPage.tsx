@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { Invoice, PaymentMethod } from '@gorecore/ports';
+import type { BillingSummary, Invoice, Organization, PaymentMethod } from '@gorecore/ports';
 import { toast } from 'sonner';
 
 import { PageHeader } from '../components/patterns/page-header';
 import { openPaywall } from '../components/shell-layout';
-import { Badge } from '../components/ui/badge';
+import { StatusLabel, type StatusTone } from '../components/patterns/status-label';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import {
@@ -25,12 +25,41 @@ import {
   formatInvoiceStatus,
   formatSubscriptionStatus,
 } from '../lib/format-workspace-labels';
-import { useBillingSummary, useOrganizations } from '../lib/use-port-streams';
+import { useAuthSession, useBillingSummary, useOrganizations } from '../lib/use-port-streams';
 import { usePorts } from '../PortsContext';
 import { resolvePortsMode } from '../ports/create-web-ports';
 
 function formatRubFromMinor(amountMinor: number): string {
   return `${(amountMinor / 100).toLocaleString('ru-RU')} ₽`;
+}
+
+function Renewal({ summary }: { summary: BillingSummary }) {
+  const { renewal, trialEnd, status, currentPeriodEnd } = summary;
+  const trial = status === 'trialing';
+  const date = trial ? trialEnd : currentPeriodEnd;
+  const t = copy.billing;
+  const format = (v: string) => new Date(v).toLocaleDateString('ru-RU');
+  const end = date && Number.isFinite(Date.parse(date)) ? format(date) : null;
+  const stopped = summary.cancelAtPeriodEnd || renewal?.state === 'off';
+  const next = renewal?.state === 'scheduled' && renewal.currency === 'RUB'
+    && Number.isSafeInteger(renewal.amountMinor) && renewal.amountMinor > 0
+    && Number.isSafeInteger(renewal.regularMinor) && renewal.regularMinor >= renewal.amountMinor
+    && Number.isFinite(Date.parse(renewal.dueAt)) ? renewal : null;
+  return (
+    <div className="text-muted-foreground mt-1 space-y-1 text-sm">
+      <p>{formatSubscriptionStatus(status)}
+        {end && (trial || status === 'active') && <> · {trial ? t.trialUntil : t.paidUntil} {end}</>}
+      </p>
+      {stopped ? (
+        <p>{t.renewalOff}{trial && <>. {t.afterTrial}</>}</p>
+      ) : next ? (
+        <>
+          <p className="text-foreground">{t.nextCharge} · {format(next.dueAt)} · {formatRubFromMinor(next.amountMinor)}</p>
+          {next.amountMinor < next.regularMinor && <p>{t.discounted} {formatRubFromMinor(next.regularMinor)}</p>}
+        </>
+      ) : renewal ? <p>{t.renewalReview}</p> : null}
+    </div>
+  );
 }
 
 function isMockBillingUi(): boolean {
@@ -44,46 +73,76 @@ function isMockBillingUi(): boolean {
   );
 }
 
+function InvoiceState({ status }: Pick<Invoice, 'status'>) {
+  const tones: Partial<Record<Invoice['status'], StatusTone>> = {
+    paid: 'complete', open: 'pending', draft: 'pending', void: 'neutral',
+  };
+  return <StatusLabel tone={tones[status] ?? 'blocked'}>{formatInvoiceStatus(status)}</StatusLabel>;
+}
+
 export function BillingPage() {
-  const { billing } = usePorts();
   const { active } = useOrganizations();
-  const summary = useBillingSummary(active?.id);
-  const [invoices, setInvoices] = useState<readonly Invoice[]>([]);
+  const session = useAuthSession();
+  if (!active || !session) return <p role="status">{copy.billing.loading}</p>;
+  return <WorkspaceBilling key={session.user.id + ':' + active.id} active={active} />;
+}
+
+function WorkspaceBilling({ active }: { active: Organization }) {
+  const { billing } = usePorts();
+  const summary = useBillingSummary(active.id);
+  const [invoices, setInvoices] = useState<readonly Invoice[] | null>();
+  const [cancelling, setCancelling] = useState(false);
   const [methods, setMethods] = useState<readonly PaymentMethod[]>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const confirmation = useRef<ReturnType<typeof billing.confirmCheckout> | null>(null);
   const mockBilling = isMockBillingUi();
 
   useEffect(() => {
-    if (!active) {
-      return;
-    }
-    if (params.get('yookassa') === 'return') {
-      toast.message(copy.billing.yookassaReturn);
-      void billing.confirmCheckout(active.id).then((result) => {
-        if (result.ok) {
-          toast.success(copy.billing.checkoutSuccess);
-        } else {
-          toast.error(formatPortError(result.error));
-        }
-      });
-    }
-    void billing.listInvoices(active.id).then((result) => {
-      if (result.ok) {
-        setInvoices(result.data.items);
+    let current = true;
+    if (!mockBilling && params.get('yookassa') === 'return') {
+      // The payment handler writes the invoice. Do not fetch a pre-payment list.
+      if (!confirmation.current) {
+        toast.message(copy.billing.yookassaReturn);
+        confirmation.current = billing.confirmCheckout(active.id);
       }
-    });
+      void confirmation.current.then((result) => {
+        if (!current) return;
+        if (result.ok) toast.success(copy.billing.checkoutSuccess);
+        else toast.error(formatPortError(result.error));
+        if (!result.ok && ['billingPending', 'billingUnconfirmed', 'billingRefreshFailed'].includes(result.error.reason ?? '')) {
+          loadInvoices();
+          return;
+        }
+        const next = new URLSearchParams(params);
+        next.delete('yookassa');
+        setParams(next, { replace: true });
+      }).catch(() => {
+        if (!current) return;
+        toast.error(copy.billing.unconfirmed);
+        loadInvoices();
+      });
+      return () => { current = false; };
+    }
+    confirmation.current = null;
+    loadInvoices();
+    function loadInvoices() {
+      void billing.listInvoices(active.id).then((result) => {
+        if (current) setInvoices(result.ok ? result.data.items : null);
+      }).catch(() => { if (current) setInvoices(null); });
+    }
     if (mockBilling) {
       void billing.listPaymentMethods(active.id).then((result) => {
-        if (result.ok) {
+        if (current && result.ok) {
           setMethods(result.data);
         }
       });
     } else {
       setMethods([]);
     }
-  }, [active, billing, params, mockBilling]);
+    return () => { current = false; };
+  }, [active.id, billing, params, setParams, mockBilling]);
 
   return (
     <div className="space-y-8">
@@ -97,24 +156,19 @@ export function BillingPage() {
           <p className="text-muted-foreground my-3 text-sm leading-6">
             {copy.billing.subscriptionLead}
           </p>
-          {summary ? (
+          {summary && summary.organizationId === active.id ? (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <p className="text-lg font-semibold tracking-tight">
-                  {copy.billing.planDisplay.replace('{{plan}}', summary.planName)}
+                  {active.name} · {copy.billing.planDisplay.replace('{{plan}}', summary.planName)}
                 </p>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  {formatSubscriptionStatus(summary.status)}
-                  {summary.currentPeriodEnd
-                    ? ` · ${new Date(summary.currentPeriodEnd).toLocaleDateString('ru-RU')}`
-                    : ''}
-                </p>
+                <Renewal summary={summary} />
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={openPaywall}>
                   {copy.billing.changePlan}
                 </Button>
-                {summary.planId && summary.planId !== 'free' && mockBilling ? (
+                {summary.planId && summary.planId !== 'free' && !summary.cancelAtPeriodEnd && mockBilling ? (
                   <Button type="button" variant="outline" onClick={() => setCancelOpen(true)}>
                     {copy.billing.cancelButton}
                   </Button>
@@ -128,33 +182,47 @@ export function BillingPage() {
       </Card>
 
       <Card variant="outline" className="gap-0 overflow-hidden py-0">
-        <CardContent className="p-6">
+        <CardContent className="@container p-6">
           <h2 className="text-xl font-semibold tracking-tight">{copy.billing.invoicesTitle}</h2>
           <p className="text-muted-foreground my-3 text-sm">{copy.billing.invoicesLead}</p>
-          {invoices.length === 0 ? (
+          {invoices === undefined ? (
+            <p role="status" className="text-muted-foreground text-sm">{copy.billing.invoicesLoading}</p>
+          ) : invoices === null ? (
+            <p role="alert" className="text-sm">{copy.billing.invoicesError}</p>
+          ) : invoices.length === 0 ? (
             <p className="text-muted-foreground text-sm">{copy.billing.invoicesEmpty}</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{copy.billing.colDate}</TableHead>
+                  <TableHead className="@max-md:hidden">{copy.billing.colDate}</TableHead>
                   <TableHead>{copy.billing.colNumber}</TableHead>
-                  <TableHead>{copy.billing.colAmount}</TableHead>
-                  <TableHead>{copy.billing.colStatus}</TableHead>
+                  <TableHead className="@max-md:text-end">{copy.billing.colAmount}</TableHead>
+                  <TableHead className="@max-md:hidden">{copy.billing.colStatus}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {invoices.map((inv) => (
                   <TableRow key={inv.id}>
-                    <TableCell>
+                    <TableCell className="@max-md:hidden">
                       {new Date(inv.created).toLocaleDateString('ru-RU')}
                     </TableCell>
-                    <TableCell>{inv.number}</TableCell>
-                    <TableCell>{formatRubFromMinor(inv.amountPaid || inv.amountDue)}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">
-                        {formatInvoiceStatus(inv.status)}
-                      </Badge>
+                    <TableCell className="wrap-anywhere @max-md:py-3">
+                      {inv.number}
+                      <span className="text-muted-foreground mt-1 block text-xs tabular-nums @md:hidden">
+                        <span className="sr-only">{copy.billing.colDate} </span>
+                        {new Date(inv.created).toLocaleDateString('ru-RU')}
+                      </span>
+                    </TableCell>
+                    <TableCell className="tabular-nums @max-md:w-px @max-md:text-end @max-md:whitespace-nowrap">
+                      {formatRubFromMinor(inv.amountPaid || inv.amountDue)}
+                      <span className="mt-1 block text-xs @md:hidden">
+                        <span className="sr-only">{copy.billing.colStatus} </span>
+                        <InvoiceState status={inv.status} />
+                      </span>
+                    </TableCell>
+                    <TableCell className="@max-md:hidden">
+                      <InvoiceState status={inv.status} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -206,11 +274,16 @@ export function BillingPage() {
           <DialogFooter>
             <Button
               variant="destructive"
+              disabled={cancelling}
               onClick={async () => {
-                if (!active) {
+                if (cancelling || !mockBilling) return;
+                setCancelling(true);
+                const result = await billing.cancelSubscription(active.id, reason).catch(() => null);
+                setCancelling(false);
+                if (!result) {
+                  toast.error(copy.billing.cancelError);
                   return;
                 }
-                const result = await billing.cancelSubscription(active.id, reason);
                 if (!result.ok) {
                   toast.error(formatPortError(result.error));
                   return;

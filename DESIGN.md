@@ -38,6 +38,8 @@
 
 `bg-background` `text-foreground` `bg-card` `bg-primary` `text-primary-foreground` `bg-secondary` `bg-muted` `text-muted-foreground` `bg-accent` `bg-destructive` `border-border` `border-input` `ring-ring` `bg-sidebar`
 
+Для текста на полупрозрачном фоне кнопки `destructive` используйте `text-destructive-foreground`. Этот токен сохраняет контраст текста в обеих темах при наведении и в исходном состоянии.
+
 Радиус: `rounded-md` / `rounded-lg` (= `--radius`), не `rounded-[13px]`.
 
 Запрещено в TSX/CSS продукта: `#hex`, `rgb()`, `oklch(...)` в className, `bg-blue-500`, `text-gray-700`, `border-zinc-200`. Исключение: только `apps/web/src/styles.css` (определение токенов).
@@ -53,7 +55,7 @@
 | Settings | implemented | General / Profile |
 | Resource | implemented | Members / API Keys |
 | Auth | implemented | SignIn / Register / Reset |
-| Detail | reserved | first object route TBD |
+| Detail | Operations | `Details` with `StatusLabel`, next step, trace and reference facts |
 
 ```text
 Settings       implemented
@@ -83,7 +85,7 @@ Auth           implemented
   PasswordInput
   Canon: SignIn / Register / Reset
 
-Detail         reserved
+Detail         OperationsPage / Details (summary, status, evidence)
   PageHeader, metadata, secondary actions
   properties / activity
   destructive Dialog

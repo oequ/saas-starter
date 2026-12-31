@@ -1,6 +1,10 @@
 import type { Observable } from 'rxjs';
 
 import type {
+  AccountActivity,
+  AccountLogin,
+  AuthFactor,
+  AuthenticatorSetup,
   AuthClaims,
   AuthSession,
   AuthSessionDevice,
@@ -21,6 +25,8 @@ import type { PortError, PortResult } from './models/common.model';
  * Implementations: `adapters-mock`, `data-access-supabase` (full-stack).
  */
 export interface AuthPort {
+  /** Optional, for backwards compatibility with other auth implementations. */
+  readonly accountSecurity?: AccountSecurityPort;
   /** Current session stream; `null` when signed out. */
   readonly session$: Observable<AuthSession | null>;
 
@@ -71,7 +77,8 @@ export interface AuthPort {
    */
   completeEmailConfirmationFromRedirect(): Promise<PortResult<AuthSession | null>>;
 
-  signOut(): Promise<PortResult<void>>;
+  /** Omitting scope preserves the adapter's existing sign-out behavior. */
+  signOut(scope?: 'local' | 'global'): Promise<PortResult<void>>;
 
   /** Send password reset email (Supabase `resetPasswordForEmail`). */
   requestPasswordReset(email: string): Promise<PortResult<void>>;
@@ -101,6 +108,16 @@ export interface AuthPort {
   revokeSession(sessionId: string): Promise<PortResult<void>>;
 
   revokeAllOtherSessions(): Promise<PortResult<void>>;
+}
+
+export interface AccountSecurityPort {
+  activity(): Promise<PortResult<AccountActivity>>;
+  loginHistory(): Promise<PortResult<readonly AccountLogin[]>>;
+  factors(): Promise<PortResult<readonly AuthFactor[]>>;
+  beginEnrollment(name: string): Promise<PortResult<AuthenticatorSetup>>;
+  verify(factorId: string, code: string): Promise<PortResult<void>>;
+  discardEnrollment(factorId: string): Promise<PortResult<void>>;
+  remove(factorId: string): Promise<PortResult<void>>;
 }
 
 /** UI/auth behavior flags (e.g. from `SupabaseConfig` in full-stack apps). */

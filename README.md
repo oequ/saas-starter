@@ -10,6 +10,13 @@ Gorecore — фундамент для B2B SaaS с рабочими простр
 
 [Демо без реальных платежей](https://oequ.github.io/saas-starter/) · [Предыдущая версия на Angular](https://github.com/oequ/saas-starter/tree/archive/pre-gorecore)
 
+## Модули
+
+- [Безопасность аккаунта](docs/ACCOUNT_SECURITY.md) и [уведомления](docs/NOTIFICATIONS.md).
+- [Версии тарифов](docs/PLAN_VERSIONS.md), [платежи](docs/YOOKASSA.md) и [фоновые задачи](docs/WORK_QUEUE.md).
+- [Панель операций](docs/OPERATIONS.md) и [история платежа](docs/OPERATION_TRACES.md).
+- [Проверка установки](docs/PRODUCT_CHECK.md) и [порядок обновления](docs/SERVER_MODULES.md).
+
 ## Быстрый старт
 
 Для первого запуска нужны Node 22+ и npm 11+:
@@ -214,7 +221,7 @@ Sandbox остаётся основным способом проверки ре
 
 Цены тарифов определяются на сервере. Сервер остаётся источником истины для стоимости подписки и критических billing-параметров.
 
-Production checkout развивается как отдельный проверяемый сценарий Gorecore Core.
+При возврате из ЮKassa приложение проверяет платёж и обновляет тариф. Если подтверждение получено, а тариф загрузить не удалось, обновите страницу в той же вкладке. Повторно оплачивать заказ не нужно.
 
 Подробнее: [docs/YOOKASSA.md](docs/YOOKASSA.md).
 

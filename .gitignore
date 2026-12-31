@@ -16,8 +16,11 @@ node_modules
 !.vscode/extensions.json
 
 .env
-.env.local
-supabase/.env
+.env.*
+!.env.example
+.local/
+.playwright-mcp/
+supabase/.temp/
 supabase/snippets/
 
 .sass-cache

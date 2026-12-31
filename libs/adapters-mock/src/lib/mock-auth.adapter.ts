@@ -17,6 +17,7 @@ import {
   type PortResult,
 } from '@gorecore/ports';
 
+import { MockAccountSecurity } from './mock-account-security';
 import { mockErr } from './mock-port-error';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
@@ -160,6 +161,16 @@ export class MockAuthAdapter implements AuthPort {
   private pendingEmailOtp: { email: string; expiresAt: number } | null = null;
   private readonly emailOtpUsers = new Map<string, AuthSession>();
   private sessions = [...MOCK_SESSION_DEVICES];
+  readonly accountSecurity = new MockAccountSecurity(
+    () => this.sessionSubject.value?.user.id,
+    () => this.sessions,
+    id => {
+      const session = this.sessionSubject.value;
+      if (!session?.pendingFactors?.some(factor => factor.id === id)) return false;
+      this.applySession({ user: session.user, claims: session.claims });
+      return true;
+    },
+  );
   private zeroOrgsHook: (() => void) | null = null;
   private pendingSignup: MockPendingSignup | null = null;
 
@@ -178,6 +189,7 @@ export class MockAuthAdapter implements AuthPort {
   }
 
   resetMockState(): void {
+    this.accountSecurity.reset();
     clearImpersonationSession();
     setSignedInFlag(true);
     writeStoredDisplayName(null);
@@ -230,13 +242,10 @@ export class MockAuthAdapter implements AuthPort {
       claims: { sub: userId, email, org: null },
     };
     this.emailOtpUsers.set(email, session);
-    clearImpersonationSession();
     writeStoredDisplayName(session.user.displayName);
-    writeImpersonationSession(session);
-    setSignedInFlag(true);
-    this.sessionSubject.next(session);
+    const next = this.beginSignIn(session);
     if (!known) this.zeroOrgsHook?.();
-    return portOk(session);
+    return portOk(next);
   }
 
   async signInWithPassword(
@@ -249,11 +258,19 @@ export class MockAuthAdapter implements AuthPort {
       return mockErr('UNAUTHENTICATED', 'invalidCredentials');
     }
 
-    clearImpersonationSession();
-    setSignedInFlag(true);
-    const session = sessionWithStoredProfile(MOCK_AUTH_SESSION);
-    this.sessionSubject.next(session);
-    return portOk(session);
+    return portOk(this.beginSignIn(sessionWithStoredProfile(MOCK_AUTH_SESSION)));
+  }
+
+  private beginSignIn(session: AuthSession): AuthSession {
+    const next = this.accountSecurity.challenge(session);
+    if (next.pendingFactors) {
+      clearImpersonationSession();
+      setSignedInFlag(false);
+      this.sessionSubject.next(next);
+    } else {
+      this.applySession(next);
+    }
+    return next;
   }
 
   /** Demo-only — use via `DEMO_AUTH_EXTENSION`, not production `AuthPort`. */
@@ -429,6 +446,7 @@ export class MockAuthAdapter implements AuthPort {
   }
 
   async signOut(): Promise<PortResult<void>> {
+    this.accountSecurity.endSession();
     this.pendingEmailOtp = null;
     clearImpersonationSession();
     setSignedInFlag(false);

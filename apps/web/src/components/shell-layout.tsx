@@ -9,6 +9,7 @@ import {
 import {
   CreditCard,
   Gauge,
+  Inbox,
   HelpCircle,
   KeyRound,
   Menu,
@@ -74,6 +75,8 @@ type NavItem = {
 };
 
 const WORKSPACE_NAV: NavItem[] = [
+  ...(import.meta.env.MODE === 'demo' || import.meta.env.VITE_INBOX_ENABLED === 'true'
+    ? [{ label: copy.nav.inbox, path: '/workspace/inbox', icon: Inbox }] : []),
   { label: copy.nav.apiKeys, path: '/workspace/api-keys', icon: KeyRound },
   {
     label: copy.nav.general,
@@ -166,7 +169,7 @@ export function ShellLayout() {
 
           <Breadcrumb className="flex-1">
             <BreadcrumbList>
-              <BreadcrumbItem>
+              <BreadcrumbItem className={context === 'account' ? 'hidden sm:inline-flex' : undefined}>
                 <BreadcrumbLink asChild>
                   <Link
                     to={
@@ -195,7 +198,7 @@ export function ShellLayout() {
               ) : null}
               {pageTitle(location.pathname) !== copy.productName ? (
                 <>
-                  <BreadcrumbSeparator />
+                  <BreadcrumbSeparator className={context === 'account' ? 'hidden sm:inline-flex' : undefined} />
                   <BreadcrumbItem>
                     <BreadcrumbPage>
                       {pageTitle(location.pathname)}
@@ -210,7 +213,7 @@ export function ShellLayout() {
         </header>
 
         <section className="min-h-0 flex-1 overflow-y-auto p-6">
-          <div className="mx-auto w-full max-w-[1200px]">
+          <div className={cn('mx-auto w-full', context === 'account' ? 'max-w-2xl pb-12' : 'max-w-[1200px]')}>
             {context === 'workspace' && hasWorkspace ? (
               <BillingStatusBanner organizationId={active?.id} />
             ) : null}
@@ -374,8 +377,9 @@ function UserMenu({ collapsed }: { collapsed: boolean }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={async () => {
-            await auth.signOut();
-            navigate('/auth/login');
+            const result = await auth.signOut('local');
+            if (!result.ok) toast.error(copy.account.localSignOutError);
+            else navigate('/auth/login', { replace: true });
           }}
         >
           {copy.userMenu.signOut}

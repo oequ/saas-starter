@@ -43,7 +43,20 @@ export interface UsageMeter {
   readonly dailyConsumed?: number;
 }
 
+/** Provider-supplied preview. An absent preview means unknown, never consent. */
+export type RenewalPreview =
+  | { readonly state: 'off' }
+  | { readonly state: 'review' }
+  | {
+      readonly state: 'scheduled';
+      readonly dueAt: string;
+      readonly amountMinor: number;
+      readonly regularMinor: number;
+      readonly currency: 'RUB';
+    };
+
 export interface BillingSummary {
+  readonly renewal?: RenewalPreview;
   readonly organizationId: OrganizationId;
   readonly planId: string | null;
   readonly planName: string;

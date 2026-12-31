@@ -9,13 +9,15 @@ export function OperationalToolbar({
   search,
   filters,
   actions,
+  compact = false,
 }: {
   search?: ReactNode;
   filters?: ReactNode;
   actions?: ReactNode;
+  compact?: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div className={compact ? 'flex flex-wrap items-center justify-between gap-1' : 'flex flex-col gap-3 sm:flex-row sm:items-center'}>
       {search ? (
         <div className="relative min-w-0 flex-1 sm:max-w-xs">
           <Search
